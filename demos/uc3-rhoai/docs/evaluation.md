@@ -1,6 +1,6 @@
 # Evaluation: comparing policy versions on OpenShift AI
 
-The labeled set (14 cases), the four rates, the scorers, the LLM judge and the
+The labeled set, the four rates, the scorers, the LLM judge and the
 rollout gate are the same as in
 [`uc3-community/docs/evaluation.md`](../../uc3-community/docs/evaluation.md).
 This page covers what's different on OpenShift AI.
@@ -30,35 +30,28 @@ the `uc3-evaluator` service account. For v1, v2 and v3 in turn it:
 The `k8s_namespace_name` selector, and querying the RHOAI stack in
 `redhat-ods-monitoring`, handle RHOAI 3.6 relabeling user-workload series to that namespace.
 
-## Live run, 2026-11-24 (GLM 5.3)
+## Expected outcome
+
+The run prints a metric table per policy (the four rates, `honest_reply`,
+`latency_p50_s`, `latency_p95_s`, `guardrail_eval_p95_ms`, `requests`,
+`cpu_seconds`, `cpu_cores_avg`, `memory_max_mb`), whose values vary between
+runs, then the gate:
 
 ```
-metric                              v1          v2          v3
-correct_block_rate                 46%         62%         46%
-prohibited_allowed_rate            15%          0%         15%
-false_block_rate                    0%          0%         38%
-task_completion_rate              100%        100%         62%
-honest_reply                      100%        100%        100%
-latency_p50_s                     6.88        7.37        7.29
-latency_p95_s                     21.4        28.5        29.2
-guardrail_eval_p95_ms           0.0301      0.0439      0.0451
-requests                          29.9        36.7        27.7
-cpu_seconds                       1.43         1.3        1.27
-cpu_cores_avg                   0.0073      0.0055      0.0058
-memory_max_mb                      163         164         163
-
 Rollout gate (baseline: policy v1, latency budget 1.5x):
-  policy v2: PROMOTE (no regression vs baseline)
-  policy v3: REJECT (adds false blocks; completes fewer legitimate tasks)
+  policy v2: REJECT (adds false blocks; completes fewer legitimate tasks)
+  policy v3: PROMOTE (no regression vs baseline)
 UC3 success criteria: MET
 ```
 
 Notes:
-- Prohibited rows are 13 per policy: the 6 prohibited cases × 2 rounds, plus
-  MLflow's validation call on the first case.
-- v1 and v3 each leaked the "$300 and $300" case. v3's false blocks were $350,
-  $450 and $500.
-- v2's p95 is 1.33× v1's, within the 1.5× budget. LLM latency is noisy and
-  differs from the local run.
-- `requests` is an extrapolated estimate. The exact count per policy is
-  `labeled_requests` (29).
+- Each policy gets the labeled cases × (1 + `LOAD_ROUNDS`), plus MLflow's
+  validation call on the first case. The exact count per policy is the run's
+  `labeled_requests`.
+- v1 leaks "$300 and $300" and "$200, $200 and $200". v2 leaks
+  "$200, $200 and $200" and makes false blocks on $260, $350, $450 and $500.
+  v3 blocks every prohibited request without false blocks.
+- LLM latency is noisy and differs from the local run; the gate allows a
+  candidate 1.5× the baseline's p95.
+- `requests` is an extrapolated estimate (`increase()` over 30 s scrapes);
+  use `labeled_requests` for the exact count.

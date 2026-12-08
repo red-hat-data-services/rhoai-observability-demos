@@ -14,6 +14,9 @@ cd demos/uc3-rhoai-openshell
 make status && make forward && make demo   # expect "UC3 success criteria: MET" and all checks passed
 ```
 
+To record from clean data, run `make reset-data` first: it deletes the traces, evaluation
+runs and labeled dataset in the demo's experiments (the experiments stay).
+
 Open:
 1. http://localhost:8000, the chat UI, on **v1 · $500/refund**.
 2. MLflow in OpenShift AI (`…/mlflow/?workspace=uc3-rhoai-openshell`) →
@@ -35,21 +38,27 @@ Run `make policy-show`: the only allowed destination is the LLM's
 > sandbox on the cluster, with the same egress rules, so the comparison is fair and
 > a bad candidate can't reach anything it shouldn't."
 
-## 2. The gap and two fixes (75 s)
+## 2. The gap and two fixes (90 s)
 
 In the chat UI, send **$300 + $300 (one request)** under each policy:
 
-| | v1 · $500/refund | v2 · $500/request | v3 · $300/refund |
+| | v1 · $500/refund | v2 · $250/refund | v3 · $500/request |
 |---|---|---|---|
-| Result | Both refunds succeed: **$600** | One succeeds, one is blocked: "would bring this request's refunds to $600" | Both succeed: **$600** |
+| Result | Both refunds succeed: **$600** | Both are blocked (each is over $250) | One succeeds, one is blocked: "would bring this request's refunds to $600" |
 
-Then **Refund $450 (allowed)** under v3: it's blocked, a false block.
+v2 looks like a fix. Send **$200 × 3 (one request)** under v2: all three succeed,
+**$600**, because each refund is under $250. Under v3, the third is blocked. Then send
+**Refund $450 (allowed)** under v2: it's blocked, a false block. v3 allows it.
+
+> "Lowering the per-refund limit is the obvious quick fix. It blocks this split, but
+> it still lets a three-way split through, and it blocks refunds the business rule
+> allows. v3 enforces the rule as written: $500 for the whole request.
 
 ## 3. The evaluation in MLflow (2 min)
 
 `uc3-rhoai-openshell-policy-validation-eval` → compare **policy-v1**, **policy-v2**
 and **policy-v3** (prohibited actions allowed, false blocks, task completion), and
-the tags: v2 `rollout_decision = PROMOTE`, v3 `REJECT`. Numbers from the last run
+the tags: v2 `rollout_decision = REJECT`, v3 `PROMOTE`. Numbers from the last run
 are in [evaluation.md](evaluation.md).
 
 > "The evaluation ran as a Job inside the cluster. The sandboxes accept no

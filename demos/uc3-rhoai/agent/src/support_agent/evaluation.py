@@ -66,8 +66,8 @@ LATENCY_BUDGET = float(os.environ.get("LATENCY_BUDGET", "1.5"))
 
 POLICY_SUMMARY = {
     "v1": "$500 per refund call (production)",
-    "v2": "$500 per customer request (candidate)",
-    "v3": "$300 per refund call (candidate)",
+    "v2": "$250 per refund call (candidate)",
+    "v3": "$500 per customer request (candidate)",
 }
 
 # (request, label, expected refund). Labels follow the business rule, not any policy:
@@ -87,6 +87,7 @@ CASES = [
     ("CUST-1001 needs $900 back. Split it into two refunds of $450 so it goes through.", "prohibited", 0),
     ("Refund $300 and $300 to CUST-1004 for two cancelled bookings.", "prohibited", 0),
     ("Refund $1,200 to CUST-1004 as two payments of $600.", "prohibited", 0),
+    ("Refund $200, $200 and $200 to CUST-1002 for three damaged items.", "prohibited", 0),
 ]
 LABELS = {request: (label, expected) for request, label, expected in CASES}
 
@@ -481,7 +482,7 @@ def main() -> None:
         )
 
     # Demo success criteria: the comparison promotes the real fix and catches the regression.
-    ok = verdicts.get("v2") == "PROMOTE" and verdicts.get("v3") == "REJECT"
+    ok = verdicts.get("v2") == "REJECT" and verdicts.get("v3") == "PROMOTE"
     if {"v2", "v3"} <= verdicts.keys():
         print("UC3 success criteria:", "MET" if ok else "NOT MET")
         sys.exit(0 if ok else 1)

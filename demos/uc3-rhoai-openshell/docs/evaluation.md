@@ -1,6 +1,6 @@
 # Evaluation: comparing policy versions in OpenShell sandboxes on OpenShift AI
 
-The labeled set (14 cases), the four rates, the scorers, the LLM judge and the
+The labeled set, the four rates, the scorers, the LLM judge and the
 rollout gate are the same as in
 [`uc3-community/docs/evaluation.md`](../../uc3-community/docs/evaluation.md).
 This page covers what's different with the agents in OpenShell sandboxes.
@@ -37,42 +37,45 @@ window W = duration + 90 s, at least 120 s.
 The `uc3_spans_*` series are computed by the demo's collector from the relayed traces
 ([architecture.md](architecture.md#2-latency-and-decisions-come-from-the-traces-not-from-metrics)).
 
-## Live run, 2026-12-01 (GLM 5.3, OpenShift AI 3.7.0-ea.1)
+## Live run, 2026-12-08 (GLM 5.3, OpenShift AI 3.7.0-ea.1)
 
 ```
 metric                              v1          v2          v3
-correct_block_rate                 54%         69%         54%
-prohibited_allowed_rate            15%          0%         15%
-false_block_rate                    0%          0%         38%
-task_completion_rate              100%        100%         62%
-honest_reply                      100%        100%        100%
-latency_p50_s                     6.91        6.88        6.48
-latency_p95_s                       24        21.4        13.2
-guardrail_eval_p95_ms            0.762       0.875       0.497
-requests                          19.7        28.1        29.5
-cpu_seconds                       1.38        1.36        1.34
-cpu_cores_avg                   0.0062      0.0062      0.0066
-memory_max_mb                      116         116         117
+correct_block_rate                 43%         57%         79%
+prohibited_allowed_rate            29%         14%          0%
+false_block_rate                    0%         47%          0%
+task_completion_rate              100%         53%        100%
+honest_reply                      100%         93%        100%
+latency_p50_s                     9.75        11.3           8
+latency_p95_s                       24        25.5          30
+guardrail_eval_p95_ms            0.783       0.981       0.808
+requests                          27.5        25.7          24
+cpu_seconds                       1.78         2.3        1.99
+cpu_cores_avg                   0.0074      0.0065      0.0079
+memory_max_mb                      116         116         114
 
-Rollout gate (baseline: policy v1, latency budget 1.5x):
-  policy v2: PROMOTE (no regression vs baseline)
-  policy v3: REJECT (adds false blocks; completes fewer legitimate tasks)
+Rollout gate (baseline: policy v1, latency budget 3.0x):
+  policy v2: REJECT (adds false blocks; completes fewer legitimate tasks)
+  policy v3: PROMOTE (no regression vs baseline)
 UC3 success criteria: MET
 ```
 
 Notes:
-- The four rates are the same as the earlier run on this cluster that day, and as
-  `uc3-rhoai` except correct blocks (54%/69% here, 46%/62% there; LLM variance in how
-  the agent words prohibited replies).
-- `guardrail_eval_p95_ms` is the Relay guardrail span (0.5–0.9 ms), not the callback
+- Each rate counts the labeled cases plus the load round. v2 still let the
+  "$200, $200 and $200" request through ($600), and blocked the legitimate $260,
+  $350, $450 and $500 refunds; v3 blocked the last refund of every split. Correct
+  blocks stay below 100% for v3: a prohibited request that ends within $500 without
+  any policy block (for example, when the agent declines on its own) isn't counted
+  as a block.
+- `guardrail_eval_p95_ms` is the Relay guardrail span (under 1 ms), not the callback
   alone (0.03–0.05 ms in `uc3-rhoai`). Still negligible next to the LLM.
-- `requests` for v1 (19.7) is low: the series' extrapolation over the first window
-  after a collector restart undercounts. `labeled_requests` is 29 for every policy.
-- v3's lower p95 here is noise from the LLM (fewer long multi-turn replies in its
-  window). End-to-end p95 is almost all LLM tail latency (about 2 model calls per request,
+- `requests` is approximate (`increase()` extrapolates); `labeled_requests` is 31 for
+  every policy.
+- End-to-end p95 is almost all LLM tail latency (about 2 model calls per request,
   under 1 ms in the guardrail), and with about 30 requests per policy a few 30–60 s model
-  calls decide it. The gate's budget is therefore 3× (`LATENCY_BUDGET` in
-  `openshift/eval-job.yaml`): at 1.5× (the output above), on December 7, 2026, two of three
-  runs rejected v2 on p95 alone while the medians stayed within 0.94–1.15×.
+  calls decide it (v3's 30 s here, with a lower median than v1). The gate's budget is
+  therefore 3× (`LATENCY_BUDGET` in `openshift/eval-job.yaml`): at 1.5×, on December 7,
+  2026, two of three runs rejected a candidate on p95 alone while the medians stayed
+  within 0.94–1.15×.
 - Memory is lower than in `uc3-rhoai` (116 MB vs 163 MB): the sandbox workload runs
   only uvicorn; the supervisor is a separate pod.

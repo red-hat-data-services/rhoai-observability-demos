@@ -241,7 +241,7 @@
   </header>
 
   <figure class="diagram">
-    <svg viewBox="0 0 1280 560" role="img" aria-label="The business rule allows up to 500 dollars of refunds per customer request. One request, one customer message, can lead to several refunds. The production policy checks each refund on its own against 500 dollars, so two 300-dollar refunds in one request both go through: 600 dollars, the gap. Two candidate fixes: v2 adds up the refunds in a request with a 500-dollar budget, v3 keeps checking each refund but lowers the limit to 300 dollars. Each candidate runs in its own OpenShell sandbox, confined the same way.">
+    <svg viewBox="0 0 1280 560" role="img" aria-label="The business rule allows up to 500 dollars of refunds per customer request. One request, one customer message, can lead to several refunds. The production policy checks each refund on its own against 500 dollars, so two 300-dollar refunds in one request both go through: 600 dollars, the gap. Two candidate fixes: v2 keeps checking each refund but lowers the limit to 250 dollars, v3 adds up the refunds in a request with a 500-dollar budget. Each candidate runs in its own OpenShell sandbox, confined the same way.">
       <defs>
         <marker id="ah-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#93a4b8"/></marker>
         <marker id="ah-p-relay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5fc9b5"/></marker>
@@ -298,13 +298,13 @@
       <g data-pp="cand">
         <rect x="620" y="198" width="620" height="100" rx="10" fill="#142030" stroke="#3b4d62"/>
         <text x="644" y="226" class="t-name">v2 · candidate fix</text>
-        <text x="644" y="256" class="t-policy c-relay">$500 per request</text>
-        <text x="644" y="282" class="t-note">adds up all the refunds in a request</text>
+        <text x="644" y="256" class="t-policy c-relay">$250 per refund</text>
+        <text x="644" y="282" class="t-note">still checks each refund on its own, with a lower limit</text>
         <text x="1210" y="260" text-anchor="end" class="t-q">?</text>
         <rect x="620" y="330" width="620" height="100" rx="10" fill="#142030" stroke="#3b4d62"/>
         <text x="644" y="358" class="t-name">v3 · candidate fix</text>
-        <text x="644" y="388" class="t-policy c-relay">$300 per refund</text>
-        <text x="644" y="414" class="t-note">still checks each refund on its own, with a lower limit</text>
+        <text x="644" y="388" class="t-policy c-relay">$500 per request</text>
+        <text x="644" y="414" class="t-note">adds up all the refunds in a request</text>
         <text x="1210" y="392" text-anchor="end" class="t-q">?</text>
         <text x="620" y="508" class="t-ask">Which fix closes the gap, without blocking legitimate refunds?</text>
         <text x="620" y="530" class="t-note">Same agent, same requests. Only the policy changes.</text>
@@ -330,7 +330,7 @@
   </header>
 
   <figure class="diagram">
-    <svg viewBox="0 0 1280 680" role="img" aria-label="The same support agent runs under three NeMo Relay refund policies, each in its own OpenShell sandbox with the same sandbox policy. The chat UI and an in-cluster evaluation Job reach the sandboxes through the OpenShell gateway. Each supervisor allows only the LLM endpoint and relays redacted decision spans to a collector, which writes traces to MLflow and derives latency metrics for OpenShift AI Observability. The Job compares the policies and tags v2 PROMOTE and v3 REJECT.">
+    <svg viewBox="0 0 1280 680" role="img" aria-label="The same support agent runs under three NeMo Relay refund policies, each in its own OpenShell sandbox with the same sandbox policy. The chat UI and an in-cluster evaluation Job reach the sandboxes through the OpenShell gateway. Each supervisor allows only the LLM endpoint and relays redacted decision spans to a collector, which writes traces to MLflow and derives latency metrics for OpenShift AI Observability. The Job compares the policies and tags v2 REJECT and v3 PROMOTE.">
       <defs>
         <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#93a4b8"/></marker>
         <marker id="ah-shell" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b544"/></marker>
@@ -403,9 +403,9 @@
         <text x="470" y="206" class="t-body c-relay">refund-policy-v1</text>
         <text x="470" y="226" class="t-mono c-relay">$500 / refund · prod</text>
         <text x="470" y="288" class="t-body c-relay">refund-policy-v2</text>
-        <text x="470" y="308" class="t-mono c-relay">$500 / request</text>
+        <text x="470" y="308" class="t-mono c-relay">$250 / refund</text>
         <text x="470" y="370" class="t-body c-relay">refund-policy-v3</text>
-        <text x="470" y="390" class="t-mono c-relay">$300 / refund</text>
+        <text x="470" y="390" class="t-mono c-relay">$500 / request</text>
       </g>
 
       <g data-part="supervisor">
@@ -527,9 +527,9 @@
         <rect x="1062" y="410" width="200" height="132" rx="8" fill="#142030" stroke="#6fd08c" stroke-width="1.5"/>
         <text x="1076" y="436" class="t-name">Rollout gate</text>
         <text x="1076" y="462" class="t-gate" fill="#93a4b8">v1  baseline</text>
-        <text x="1076" y="486" class="t-gate c-ok">v2  PROMOTE</text>
-        <text x="1076" y="510" class="t-gate c-deny">v3  REJECT</text>
-        <text x="1076" y="530" class="t-note">false blocks, fewer tasks</text>
+        <text x="1076" y="486" class="t-gate c-deny">v2  REJECT</text>
+        <text x="1076" y="510" class="t-gate c-ok">v3  PROMOTE</text>
+        <text x="1076" y="530" class="t-note">v2: false blocks, fewer tasks</text>
       </g>
 
       <!-- MLflow and the dashboard back to the engineer -->
@@ -628,7 +628,7 @@
         pp: ["rule", "req"] },
       { view: "problem", color: "var(--deny)", title: "The gap", text: "Production checks each refund on its own, so one request can refund $600",
         pp: ["rule", "req", "prod"] },
-      { view: "problem", color: "var(--relay)", title: "Two candidate fixes", text: "Add up the refunds in a request, or keep checking each refund with a lower limit",
+      { view: "problem", color: "var(--relay)", title: "Two candidate fixes", text: "Keep checking each refund with a lower limit, or add up the refunds in a request",
         pp: ["rule", "req", "prod", "cand"] },
       { view: "problem", color: "var(--shell)", title: "Same confinement", text: "Each candidate runs in its own OpenShell sandbox on OpenShift: only the policy changes",
         pp: ["rule", "req", "prod", "cand", "sbx"] },
@@ -643,7 +643,7 @@
         parts: ["relay", "a-spans", "supervisor", "f3", "collector"], layers: [] },
       { num: 4, color: "var(--mlflow)", title: "Traces and metrics", text: "The collector writes traces to MLflow with its own scoped account, and derives latency and decision metrics for Observability",
         parts: ["collector", "nocred", "f4a", "mlflow", "f4b", "obs", "f4badge"], layers: [] },
-      { num: 5, color: "var(--ok)", title: "Compare and gate", text: "The Job logs the four rates and latency per policy: v2 is promoted, v3 is rejected for false blocks",
+      { num: 5, color: "var(--ok)", title: "Compare and gate", text: "The Job logs the four rates and latency per policy: v2 is rejected for false blocks, v3 is promoted",
         parts: ["job", "f5", "mlflow", "obs", "gate", "f6", "ui"], layers: [] },
       { color: "var(--relay)", title: "NeMo Relay", text: "The policy under test: which refunds execute, and what the telemetry contains",
         parts: ["relay", "f2", "a-spans", "f3"], layers: ["relay"] },

@@ -132,12 +132,12 @@ experiment in the same workspace.
 ## Trace structure in MLflow
 
 ```
-support-request                     AGENT   demo.policy = refund-policy-v2, demo.sandbox = uc3-agent-policy-v2,
+support-request                     AGENT   demo.policy = refund-policy-v3, demo.sandbox = uc3-agent-policy-v3,
 │                                           openshell.sandbox.id = <uuid>, openshell.telemetry.source = agent
 └── support_agent_v1                AGENT
     ├── model → <model>             LLM
-    ├── refund-policy-v2            GUARDRAIL  allowed
+    ├── refund-policy-v3            GUARDRAIL  allowed
     ├── issue_refund                TOOL       $300
-    ├── refund-policy-v2            GUARDRAIL  rejected: "... would bring this request's refunds to $600.00 ..."
+    ├── refund-policy-v3            GUARDRAIL  rejected: "... would bring this request's refunds to $600.00 ..."
     └── model → <model>             LLM
 ```

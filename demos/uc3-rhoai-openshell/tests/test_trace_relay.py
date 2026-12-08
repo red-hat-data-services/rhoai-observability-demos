@@ -77,12 +77,12 @@ async def test_traces_reach_the_relay_once_without_mlflow_credentials(version, o
 
 
 async def test_spans_carry_what_the_collector_turns_into_metrics(otlp_receiver, monkeypatch):
-    monkeypatch.setenv("POLICY_VERSION", "v2")
-    await run_once("v2", SPLIT)
+    monkeypatch.setenv("POLICY_VERSION", "v3")
+    await run_once("v3", SPLIT)
     names = Counter(s["name"] for s in otlp_receiver.spans)
     assert names["support-request"] == 1  # end-to-end request latency
-    guardrails = [attrs(s) for s in otlp_receiver.spans if s["name"] == "refund-policy-v2"]
-    # v2's budget allows the first $300 and rejects the second.
+    guardrails = [attrs(s) for s in otlp_receiver.spans if s["name"] == "refund-policy-v3"]
+    # v3's budget allows the first $300 and rejects the second.
     decisions = Counter(
         "rejected"
         if str(a.get("nemo_relay.end.data.rejected")).lower() == "true"

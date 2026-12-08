@@ -6,8 +6,8 @@
 flowchart LR
     subgraph ns["Project uc3-rhoai (= MLflow workspace)"]
         a1["uc3-agent-policy-v1<br/>$500 per call"]
-        a2["uc3-agent-policy-v2<br/>$500 per request"]
-        a3["uc3-agent-policy-v3<br/>$300 per call"]
+        a2["uc3-agent-policy-v2<br/>$250 per call"]
+        a3["uc3-agent-policy-v3<br/>$500 per request"]
         job["uc3-eval-&lt;id&gt; Job<br/>SA uc3-evaluator"]
         sm["ServiceMonitor uc3-agents<br/>monitoring.opendatahub.io/scrape=true"]
     end

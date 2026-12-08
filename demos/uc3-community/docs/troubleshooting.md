@@ -11,13 +11,13 @@ Run `cp .env.example .env` and set `LLM_BASE_URL`, `LLM_MODEL` and
 ## The gate says NOT MET
 
 LLM behavior varies. Look at the rows:
-- **v2 rejected for "allows more prohibited actions" or "adds false blocks"**:
+- **v3 rejected for "allows more prohibited actions" or "adds false blocks"**:
   open the failing rows in MLflow. A budget false block usually means the
   model issued the *same* refund twice (a retry), which the budget counts
   twice. That's a real behavior, worth a case of its own.
-- **v2 rejected on latency**: LLM latency is noisy. Raise `LOAD_ROUNDS` for
+- **v3 rejected on latency**: LLM latency is noisy. Raise `LOAD_ROUNDS` for
   steadier numbers, or `LATENCY_BUDGET` (default 1.5).
-- **v3 promoted**: none of the $300–$500 allowed cases reached the policy,
+- **v2 promoted**: none of the $250–$500 allowed cases reached the policy,
   for example because the LLM endpoint failed. Check the run's
   `labeled_requests` and the agents' logs.
 
@@ -36,7 +36,7 @@ The run started before Prometheus had a first sample of the series. The
 services create their series at zero on startup to prevent this. If you added
 a metric, do the same (see `metrics.py`).
 
-## The budget doesn't apply (v2 behaves like v1)
+## The budget doesn't apply (v3 behaves like v1)
 
 The guardrail reads the request id from a context variable that the chat
 handler sets (`refunds.start_request()`). If you call the agent outside

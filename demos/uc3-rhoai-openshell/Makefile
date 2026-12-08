@@ -143,7 +143,7 @@ define wait_agent
 endef
 
 .PHONY: help check agent-sandbox-install openshell-install openshell-uninstall gateway gateway-stop \
-        bootstrap deploy monitoring-access build provider provider-reset sandboxes forward up up-scripted \
+        bootstrap reset-data deploy monitoring-access build provider provider-reset sandboxes forward up up-scripted \
         scenarios eval evidence verify demo probe deny-log policy-show logs collector-logs span-metrics \
         term status down clean test lint
 
@@ -213,6 +213,9 @@ gateway-stop: ## Stop the gateway port-forward
 bootstrap: ## Create the trace, evaluation and not-granted experiments (as you, the cluster user)
 	$(UV_RUN) env $(user_mlflow_env) python -m support_agent.bootstrap_rhoai \
 	  $(TRACE_EXPERIMENT) $(EVAL_EXPERIMENT) $(NOT_GRANTED_EXPERIMENT)
+
+reset-data: ## Delete all traces, evaluation runs and the labeled dataset in the demo experiments (keeps the experiments)
+	$(UV_RUN) env $(user_mlflow_env) python -m support_agent.reset_data $(TRACE_EXPERIMENT) $(EVAL_EXPERIMENT)
 
 deploy: ## Apply the collector, the identities, the ServiceMonitor and the image builds (openshift/template.yaml)
 	$(OC) process -f openshift/template.yaml $(TEMPLATE_ARGS) \

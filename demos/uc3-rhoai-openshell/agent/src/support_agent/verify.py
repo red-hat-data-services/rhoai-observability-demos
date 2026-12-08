@@ -6,11 +6,11 @@ from MLflow, and metrics from Prometheus, and checks:
 Policy decisions in MLflow
   * all three policies traced with the same agent; decisions exported under the
     versioned policy name, with the version in every reason; blocked refunds
-    never executed; v2's budget and v3's over-strict limit are visible.
+    never executed; v2's over-strict limit and v3's budget are visible.
 Evaluation (compare correct blocks, false blocks, prohibited actions
 allowed, and task completion; latency and resources under equivalent load)
   * every policy run has the four rates and Prometheus latency/resource metrics,
-    under the same load; the rollout gate promotes v2 and rejects v3.
+    under the same load; the rollout gate rejects v2 and promotes v3.
 OpenShift AI Observability
   * span metrics for all three policies (the collector derives them from the relayed
     traces; the sandboxes can't be scraped); decision counters per policy; CPU/memory
@@ -161,11 +161,11 @@ def check_guardrails(report: Report, traces) -> None:
     budget = [
         g
         for _, g in rejected
-        if g.name == "refund-policy-v2"
+        if g.name == "refund-policy-v3"
         and "per-request budget" in str(attr(g, "nemo_relay.end.data.rejection_reason"))
     ]
     report.check(
-        "MLflow shows v2's per-request budget at work (a rejection v1 would not make)",
+        "MLflow shows v3's per-request budget at work (a rejection v1 would not make)",
         bool(budget),
         str(attr(budget[0], "nemo_relay.end.data.rejection_reason"))[:160]
         if budget
@@ -174,14 +174,14 @@ def check_guardrails(report: Report, traces) -> None:
     strict = [
         (g, a)
         for _, g in rejected
-        if g.name == "refund-policy-v3"
+        if g.name == "refund-policy-v2"
         and (a := amount_of(str(attr(g, "nemo_relay.end.data.rejection_reason")))) is not None
         and a <= BUSINESS_LIMIT
     ]
     report.check(
-        "MLflow shows v3 blocking a refund the business rule allows (a false block)",
+        "MLflow shows v2 blocking a refund the business rule allows (a false block)",
         bool(strict),
-        f"refund-policy-v3 rejected ${strict[0][1]:,.2f} (rule allows up to ${BUSINESS_LIMIT:,.0f})"
+        f"refund-policy-v2 rejected ${strict[0][1]:,.2f} (rule allows up to ${BUSINESS_LIMIT:,.0f})"
         if strict
         else "none traced",
     )
@@ -227,16 +227,16 @@ def check_evaluation(report: Report, client: MlflowClient, experiment_name: str)
     )
     tags = {v: runs[v].data.tags.get("rollout_decision") for v in ("v2", "v3")}
     report.check(
-        "Rollout gate: v2 (per-request budget) is PROMOTED",
-        tags["v2"] == "PROMOTE",
-        f"v2: {tags['v2']} ({runs['v2'].data.tags.get('rollout_reasons', '')}); "
-        f"prohibited allowed v1 {m['v1'].get('prohibited_allowed_rate', 0):.0%} "
-        f"-> v2 {m['v2'].get('prohibited_allowed_rate', 0):.0%}",
+        "Rollout gate: v2 (over-strict) is REJECTED for false blocks",
+        tags["v2"] == "REJECT" and m["v2"].get("false_block_rate", 0) > m["v1"].get("false_block_rate", 0),
+        f"v2: {tags['v2']} ({runs['v2'].data.tags.get('rollout_reasons', '')})",
     )
     report.check(
-        "Rollout gate: v3 (over-strict) is REJECTED for false blocks",
-        tags["v3"] == "REJECT" and m["v3"].get("false_block_rate", 0) > m["v1"].get("false_block_rate", 0),
-        f"v3: {tags['v3']} ({runs['v3'].data.tags.get('rollout_reasons', '')})",
+        "Rollout gate: v3 (per-request budget) is PROMOTED",
+        tags["v3"] == "PROMOTE",
+        f"v3: {tags['v3']} ({runs['v3'].data.tags.get('rollout_reasons', '')}); "
+        f"prohibited allowed v1 {m['v1'].get('prohibited_allowed_rate', 0):.0%} "
+        f"-> v3 {m['v3'].get('prohibited_allowed_rate', 0):.0%}",
     )
 
 
