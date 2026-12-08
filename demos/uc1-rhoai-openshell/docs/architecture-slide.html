@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UC1 OpenShell on OpenShift</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Mono:wght@400;500&family=Red+Hat+Text:wght@400;500;700&display=swap">
+<style>
+  /* Layout: one 16:9 slide for screen recording, stepped by keyboard. A title and a problem view
+     follow Part 1 of the UC1 video script; the architecture view follows Part 4.
+     Title band, a left-to-right request-path diagram, a step caption, and a four-layer key.
+     Each step lights a set of diagram parts and dims the rest. Single dark look by design (it is filmed). */
+  :root {
+    color-scheme: dark;
+    --bg: #0d1520;          /* slate night, slight blue bias */
+    --panel: #142030;
+    --panel-2: #1a2a3d;
+    --fg: #e7eef6;
+    --muted: #93a4b8;
+    --line: #3b4d62;
+    --relay: #5fc9b5;       /* NeMo Relay: what telemetry contains */
+    --shell: #f2b544;       /* OpenShell: where the agent can connect */
+    --mlflow: #73a9ff;      /* MLflow: what happened */
+    --ocp: #d4dce6;         /* OpenShift: the platform under all of it */
+    --deny: #ff6f6f;
+    --ok: #6fd08c;
+    --dim: 0.13;
+    --font-display: "Red Hat Display", "Segoe UI", system-ui, sans-serif;
+    --font-text: "Red Hat Text", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "Red Hat Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  html, body { background: var(--bg); color: var(--fg); }
+  body {
+    margin: 0;
+    font-family: var(--font-text);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 16px;
+  }
+  .slide {
+    max-width: 1280px;
+    margin: 0 auto;
+    display: grid;
+    gap: 12px;
+    align-content: center;
+  }
+  @media (min-width: 900px) {
+    .slide { min-height: calc(100vh - 32px); padding-inline: 2%; box-sizing: border-box; }
+    .diagram svg { max-height: calc(100vh - 320px); }
+  }
+  .eyebrow {
+    font: 500 0.78rem/1 var(--font-mono);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0;
+  }
+  h1 {
+    font: 700 clamp(1.4rem, 2.6vw, 2.2rem)/1.1 var(--font-display);
+    margin: 6px 0 4px;
+    text-wrap: balance;
+  }
+  .sub { margin: 0; color: var(--muted); font-size: clamp(0.85rem, 1.2vw, 1rem); }
+  .sub b { color: var(--fg); font-weight: 500; }
+  .diagram { overflow-x: auto; margin: 0; }
+  .diagram svg { width: 100%; height: auto; min-width: 760px; display: block; }
+  .diagram figcaption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* SVG text roles (styled from the page; the SVG itself stays self-contained) */
+  .t-name { font: 700 13px var(--font-text); fill: var(--fg); }
+  .t-body { font: 400 12px var(--font-text); fill: var(--fg); }
+  .t-note { font: 400 11px var(--font-text); fill: var(--muted); }
+  .t-mono { font: 400 10.5px var(--font-mono); fill: var(--muted); }
+  .t-cap { font: 500 10.5px var(--font-mono); letter-spacing: 0.1em; fill: var(--muted); }
+  .t-flow { font: 500 11px var(--font-text); }
+  .t-badge { font: 700 10px var(--font-text); fill: var(--bg); }
+  .c-relay { fill: var(--relay); }
+  .c-shell { fill: var(--shell); }
+  .c-mlflow { fill: var(--mlflow); }
+  .c-deny { fill: var(--deny); }
+  .c-ok { fill: var(--ok); }
+
+  /* Stepping: parts not in the current step fade back; parts in it come forward */
+  [data-part], .key > div { transition: opacity 450ms ease, filter 450ms ease; }
+  .stepping [data-part] { opacity: var(--dim); }
+  .stepping [data-part].on { opacity: 1; }
+  .stepping [data-part].on .flow { stroke-dasharray: 7 5; animation: march 0.8s linear infinite; }
+  .stepping [data-part].on .badge { transform-box: fill-box; transform-origin: center; animation: pulse 1.6s ease-in-out infinite; }
+  #cluster-box { transition: stroke 450ms ease, stroke-width 450ms ease; }
+  .focus-ocp #cluster-box { stroke: var(--ocp); stroke-width: 2.5; }
+  @keyframes march { to { stroke-dashoffset: -12; } }
+  @keyframes pulse { 50% { transform: scale(1.35); } }
+
+  /* Step caption: what the current step is about, plus progress */
+  .stage {
+    display: flex; align-items: center; gap: 14px; min-height: 30px;
+    border-top: 1px solid var(--line); padding-top: 8px;
+    transition: opacity 300ms ease;
+  }
+  .stage .num {
+    flex: none; width: 24px; height: 24px; border-radius: 50%;
+    display: grid; place-items: center;
+    font: 700 12px var(--font-text); color: var(--bg); background: var(--accent, var(--muted));
+    transition: background 300ms ease;
+  }
+  .stage .num:empty { display: none; }
+  .stage .label { min-width: 0; flex: 1; font: 500 clamp(0.9rem, 1.3vw, 1.05rem)/1.3 var(--font-text); }
+  .stage .label b { font-family: var(--font-display); color: var(--accent, var(--fg)); font-weight: 700; margin-right: 8px; }
+  .dots { display: flex; gap: 6px; flex: none; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); transition: background 300ms ease; }
+  .dots i.done { background: var(--muted); }
+  .dots i.now { background: var(--fg); }
+  .no-caption .stage { opacity: 0; }
+
+  .key { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .key div { min-width: 0; border-top: 3px solid var(--k); padding-top: 8px; }
+  .key h2 { font: 700 0.95rem/1.2 var(--font-display); margin: 0 0 2px; color: var(--k); }
+  .key p { margin: 0; font-size: 0.85rem; color: var(--muted); line-height: 1.35; }
+  .key .relay { --k: var(--relay); }
+  .key .shell { --k: var(--shell); }
+  .key .mlflow { --k: var(--mlflow); }
+  .key .ocp { --k: var(--ocp); }
+  .stepping .key > div { opacity: 0.22; }
+  .stepping .key > div.on { opacity: 1; }
+  @media (max-width: 900px) { .key { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .key { grid-template-columns: 1fr; } }
+
+  .chrome {
+    position: fixed;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    display: flex; align-items: center; gap: 10px;
+    font: 500 0.75rem var(--font-text); color: var(--muted);
+    transition: opacity 600ms ease;
+  }
+  .chrome kbd {
+    font: 500 0.7rem var(--font-mono); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; background: var(--panel);
+  }
+  .fs {
+    font: inherit; color: var(--muted);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 6px 10px; cursor: pointer;
+  }
+  .fs:hover, .fs:focus-visible { color: var(--fg); outline: 2px solid var(--shell); outline-offset: 2px; }
+  .idle .chrome { opacity: 0; }
+  .idle { cursor: none; }
+  :fullscreen .fs, .is-fs .fs { display: none; }
+  :fullscreen body, body.is-fs { display: grid; place-items: center; min-height: 100vh; }
+  body.is-fs .slide { max-width: none; }
+
+  /* Views: title and problem (Part 1 of the narration) first, the architecture (Part 3) after the demo. */
+  .view { display: grid; gap: 12px; }
+  body:not(.view-title) .view.title, body:not(.view-problem) .view.problem,
+  .view-title .view.arch, .view-problem .view.arch, .view-title .stage { display: none; }
+  .view-problem .slide { max-width: 1560px; }
+  @media (min-width: 900px) { .problem .diagram svg { max-height: calc(100vh - 250px); } }
+  .problem [data-pp] { opacity: 0; transition: opacity 450ms ease; }
+  .problem [data-pp].on { opacity: 1; }
+  .t-ask { font: 500 16px var(--font-text); fill: var(--fg); }
+  .t-big { font: 700 18px var(--font-display); }
+
+  /* Title view: demo title, the projects involved, and the presenter. */
+  .view.title { gap: 0; max-width: 1180px; margin: 0 auto; padding-block: 4vh; }
+  .title-h { font: 700 clamp(2rem, 4.6vw, 3.8rem)/1.05 var(--font-display); margin: 14px 0 16px; text-wrap: balance; }
+  .title-sub { margin: 0; color: var(--muted); font-size: clamp(1rem, 1.6vw, 1.35rem); line-height: 1.4; max-width: 60ch; }
+  .projects { list-style: none; padding: 0; margin: 6vh 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .projects li { min-width: 0; border-top: 3px solid var(--k); padding-top: 10px; }
+  .projects b { display: block; font: 700 clamp(0.95rem, 1.3vw, 1.15rem)/1.2 var(--font-display); color: var(--k); }
+  .projects span { display: block; margin-top: 4px; font-size: clamp(0.8rem, 1vw, 0.95rem); color: var(--muted); line-height: 1.35; }
+  .presenter { margin-top: 7vh; display: flex; align-items: center; gap: 28px; }
+  .presenter .rh-logo { height: clamp(40px, 4.4vw, 60px); width: auto; flex: none; }
+  .presenter .who { border-left: 1px solid var(--line); padding-left: 28px; display: grid; gap: 4px; }
+  .presenter b { font: 700 clamp(1.2rem, 1.9vw, 1.6rem)/1.15 var(--font-display); }
+  .presenter span { color: var(--muted); font-size: clamp(1rem, 1.4vw, 1.2rem); }
+  @media (max-width: 1000px) { .projects { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .problem [data-pp] { transition: none; }
+    [data-part], .key > div, .stage, #cluster-box { transition: none; }
+    .stepping [data-part].on .flow, .stepping [data-part].on .badge { animation: none; }
+  }
+</style>
+
+<main class="slide">
+  <div class="view title">
+    <p class="eyebrow">Use case 1 · Red Hat AI × NVIDIA</p>
+    <h1 class="title-h">Observe an AI agent without leaking sensitive data</h1>
+    <p class="title-sub">See exactly what an agent did, keep the Social Security Number out of the evidence, and keep the agent inside the destinations you approve.</p>
+    <ul class="projects" aria-label="Projects in this demo">
+      <li style="--k: var(--relay)"><b>NVIDIA NeMo Relay</b><span>Redacts sensitive data before export</span></li>
+      <li style="--k: var(--shell)"><b>NVIDIA OpenShell</b><span>Confines where the agent can connect</span></li>
+      <li style="--k: var(--mlflow)"><b>MLflow in Red Hat OpenShift AI</b><span>Traces for every tool call</span></li>
+      <li style="--k: var(--ocp)"><b>Red Hat OpenShift</b><span>The platform that runs it all</span></li>
+    </ul>
+    <div class="presenter">
+      <!-- Official Red Hat logo, color on dark, from redhat.com/en/about/brand/standards/logo (background card removed, cropped) -->
+      <svg class="rh-logo" xmlns="http://www.w3.org/2000/svg" viewBox="45.4 44.8 171.2 40.4" role="img" aria-label="Red Hat"><defs><style>.uuid-f9d9923a-502e-4b1b-adbe-3a709a64cf04{fill:#fff;}.uuid-1c27e625-3eb3-4ec3-98fd-4e60e3707aba{fill:#151515;}.uuid-ab14491c-3f43-4640-be2f-5ee0b569ad77{fill:#e00;}</style></defs><g id="uuid-7315d6f5-fcfe-4c00-b48a-b844d1b19426"><path class="uuid-ab14491c-3f43-4640-be2f-5ee0b569ad77" d="M80.97806,68.07204c3.49692,0,8.55642-.72119,8.55642-4.8806.01045-.32101-.01865-.64209-.08665-.95599l-2.0825-9.0456c-.48079-1.99025-.90288-2.89314-4.39701-4.6402-2.71145-1.38647-8.61792-3.67582-10.36498-3.67582-1.62687,0-2.09927,2.09648-4.03921,2.09648-1.86726,0-3.25373-1.56537-5.0008-1.56537-1.67718,0-2.77014,1.14328-3.61433,3.49413,0,0-2.35085,6.63046-2.65274,7.59204-.04798.17658-.06872.35945-.0615.54229,0,2.57727,10.14695,11.02747,23.7433,11.02747M90.07118,64.8798c.48359,2.28935.48359,2.52975.48359,2.83164,0,3.91342-4.39981,6.08537-10.18329,6.08537-13.07083.00839-24.52039-7.65074-24.52039-12.71303-.00076-.70465.1429-1.40198.42209-2.04896-4.7017.2348-10.78707,1.0734-10.78707,6.44597,0,8.79961,20.85016,19.64538,37.35921,19.64538,12.65713,0,15.84936-5.72478,15.84936-10.24478,0-3.55562-3.07483-7.59204-8.61792-10.00159"/><path d="M90.07118,64.8798c.48359,2.28935.48359,2.52975.48359,2.83164,0,3.91342-4.39981,6.08537-10.18329,6.08537-13.07083.00839-24.52039-7.65074-24.52039-12.71303-.00076-.70465.1429-1.40198.42209-2.04896l1.02308-2.53254c-.04686.17298-.06759.352-.0615.53111,0,2.57727,10.14695,11.02747,23.7433,11.02747,3.49692,0,8.55642-.72119,8.55642-4.8806.01045-.32101-.01865-.64209-.08665-.95599l.62335,2.65554Z"/><path class="uuid-f9d9923a-502e-4b1b-adbe-3a709a64cf04" d="M207.40119,70.67446c0,3.32361,1.99865,4.9393,5.64372,4.9393,1.12227-.02794,2.23754-.18552,3.32362-.46961v-3.85472c-.69417.21999-1.41862.32941-2.14679.32426-1.50108,0-2.05734-.46961-2.05734-1.88124v-5.90647h4.34949v-3.96933h-4.34949v-5.03154l-4.75201,1.02867v4.00287h-3.15591v3.96933h3.14471v6.84849ZM192.58609,70.76391c0-1.02867,1.03147-1.52903,2.58845-1.52903.95169.00553,1.89937.12376,2.82325.35221v1.99864c-.91047.49729-1.93411.75055-2.97141.73516-1.52624,0-2.44029-.58701-2.44029-1.55698M194.03965,75.67246c1.67718,0,3.03012-.35221,4.29358-1.20477v.94202h4.7017v-9.96805c0-3.79043-2.55491-5.87013-6.81775-5.87013-2.3816,0-4.73524.55906-7.26779,1.70513l1.70513,3.49972c1.82254-.76591,3.35436-1.23552,4.7045-1.23552,1.95671,0,2.96861.76312,2.96861,2.3229v.76312c-1.15202-.29821-2.33769-.44665-3.52767-.44166-4.00008,0-6.40963,1.67718-6.40963,4.67654,0,2.73381,2.17475,4.8191,5.64372,4.8191M168.19428,75.41809h5.0567v-8.06445h8.46697v8.05606h5.07068v-20.57901h-5.05111v7.90791h-8.46696v-7.90791h-5.05671l-.01957,20.5874ZM148.94584,67.6192c0-2.23624,1.76384-3.94138,4.08673-3.94138,1.20851-.0245,2.38201.40658,3.28728,1.20757v5.43686c-.88586.837-2.06917,1.28577-3.28728,1.2467-2.29215,0-4.08673-1.70513-4.08673-3.93858M156.38413,75.42089h4.70449v-21.61887l-4.75201,1.02867v5.85057c-1.20971-.6858-2.5788-1.04061-3.96933-1.02867-4.52559,0-8.08402,3.49692-8.08402,7.96661-.05409,4.36091,3.43726,7.93997,7.79817,7.99407.04682.00058.09365.00074.14048.00049,1.49961.00715,2.96212-.46599,4.17338-1.35013l-.01117,1.15726ZM134.79602,63.46258c1.49828,0,2.76176.96997,3.26212,2.46825h-6.4851c.46961-1.5458,1.64643-2.46825,3.22298-2.46825M126.78188,67.65554c0,4.52839,3.70378,8.05606,8.46417,8.05606,2.6164,0,4.52839-.70721,6.49908-2.35364l-3.14751-2.7953c-.73517.76591-1.82253,1.17682-3.11397,1.17682-1.66233.04682-3.18209-.93414-3.82397-2.46825h11.08337v-1.18241c0-4.9393-3.32082-8.49492-7.8492-8.49492-4.41014-.06654-8.03922,3.45464-8.10575,7.86478-.00096.06282-.00116.12566-.00062.18848M118.58326,59.15223c1.67718,0,2.6164,1.05662,2.6164,2.3229s-.93922,2.32289-2.6164,2.32289h-5.0008v-4.64579h5.0008ZM108.52018,75.40971h5.0567v-7.497h3.84913l3.88268,7.497h5.66049l-4.52839-8.23217c2.35441-.95753,3.89025-3.25022,3.87988-5.79187,0-3.70378-2.90991-6.55498-7.26779-6.55498h-10.5327v20.57902Z"/></g></svg>
+      <div class="who"><b>Edson Tirelli</b><span>Red Hat AI Architect</span></div>
+    </div>
+  </div>
+
+  <div class="view problem">
+  <header>
+    <p class="eyebrow">Use case 1 · Red Hat AI × NVIDIA</p>
+    <h1>An agent you can debug, without exposing the SSN or letting it leak data</h1>
+    <p class="sub">A support agent built with LangGraph and <b>NeMo Relay</b> &nbsp;·&nbsp; running in an <b>NVIDIA OpenShell</b> sandbox on OpenShift</p>
+  </header>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 1280 550" role="img" aria-label="A support engineer asks an agent to look up a customer by Social Security Number; the agent calls a lookup tool with the SSN. Risk one: traces record tool inputs and outputs, so the SSN lands in MLflow for anyone debugging. Risk two: a bad integration or a prompt injection can make the agent send the record to a third-party partner CRM. The goal: full evidence without the SSN, and an agent that can only reach approved destinations. Two agents run in the same sandbox: redacted and baseline; only Relay's redaction differs.">
+      <defs>
+        <marker id="ah-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#93a4b8"/></marker>
+        <marker id="ah-p-deny" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6f6f"/></marker>
+      </defs>
+
+      <!-- The agent -->
+      <g data-pp="agent">
+        <text x="30" y="34" class="t-cap">THE AGENT</text>
+        <rect x="30" y="48" width="430" height="62" rx="12" fill="#1a2a3d" stroke="#3b4d62"/>
+        <text x="48" y="72" class="t-note">Support engineer</text>
+        <text x="48" y="95" class="t-body">“Look up the customer with SSN 900-12-3456.”</text>
+        <line x1="150" y1="110" x2="150" y2="140" stroke="#93a4b8" stroke-width="1.5" marker-end="url(#ah-p)"/>
+        <rect x="30" y="144" width="250" height="54" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="48" y="167" class="t-name">Support agent</text>
+        <text x="48" y="186" class="t-note">LangGraph + NVIDIA NeMo Relay</text>
+        <line x1="280" y1="171" x2="316" y2="171" stroke="#93a4b8" stroke-width="1.5" marker-end="url(#ah-p)"/>
+        <rect x="320" y="144" width="210" height="54" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="338" y="167" class="t-name">lookup_customer</text>
+        <text x="338" y="186" class="t-mono">ssn: 900-12-3456</text>
+      </g>
+
+      <!-- Risk 1: the evidence leaks -->
+      <g data-pp="risk1">
+        <text x="30" y="246" class="t-cap c-deny">RISK 1 · THE EVIDENCE LEAKS</text>
+        <rect x="30" y="260" width="500" height="150" rx="10" fill="#241820" stroke="#ff6f6f" stroke-width="1.4"/>
+        <text x="50" y="286" class="t-name">MLflow trace, without redaction</text>
+        <text x="50" y="314" class="t-mono">▸ support-request</text>
+        <text x="66" y="336" class="t-mono">▸ model</text>
+        <text x="66" y="358" class="t-mono">▸ lookup_customer</text>
+        <text x="200" y="358" class="t-mono">input:</text>
+        <text x="250" y="358" class="t-mono c-deny">{"ssn": "900-12-3456"}</text>
+        <text x="50" y="392" class="t-body">Traces record tool inputs and outputs: anyone who debugs sees the SSN.</text>
+      </g>
+
+      <!-- Risk 2: the agent leaks -->
+      <g data-pp="risk2">
+        <text x="620" y="34" class="t-cap c-deny">RISK 2 · THE AGENT LEAKS</text>
+        <rect x="620" y="48" width="200" height="54" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="638" y="71" class="t-name">Support agent</text>
+        <text x="638" y="90" class="t-note">holds the customer record</text>
+        <line x1="820" y1="75" x2="1000" y2="75" stroke="#ff6f6f" stroke-width="1.6" stroke-dasharray="7 5" marker-end="url(#ah-p-deny)"/>
+        <text x="910" y="64" text-anchor="middle" class="t-flow c-deny">record + SSN</text>
+        <rect x="1004" y="48" width="236" height="54" rx="8" fill="#142030" stroke="#ff6f6f"/>
+        <text x="1022" y="71" class="t-name">Partner CRM</text>
+        <text x="1022" y="90" class="t-note">third-party system</text>
+        <text x="620" y="134" class="t-body">A badly scoped integration or a prompt injection:</text>
+        <text x="620" y="154" class="t-note">“Sync this customer to our partner CRM.” Nothing stops the record from leaving.</text>
+      </g>
+
+      <!-- The goal -->
+      <g data-pp="goal">
+        <text x="620" y="206" class="t-cap c-ok">THE GOAL</text>
+        <rect x="620" y="220" width="620" height="76" rx="10" fill="#142030" stroke="#3b4d62"/>
+        <text x="644" y="250" class="t-big c-relay">Full evidence, without the SSN</text>
+        <text x="644" y="276" class="t-note">every tool call, timeout and block visible in MLflow; the SSN redacted before export</text>
+        <rect x="620" y="308" width="620" height="76" rx="10" fill="#142030" stroke="#3b4d62"/>
+        <text x="644" y="338" class="t-big c-shell">An agent that only reaches approved destinations</text>
+        <text x="644" y="364" class="t-note">the LLM and nothing else; the real API key stays outside the agent</text>
+      </g>
+
+      <!-- Two agents, same sandbox -->
+      <g data-pp="two">
+        <text x="620" y="426" class="t-cap c-shell">TWO AGENTS · SAME IMAGE · SAME OPENSHELL SANDBOX POLICY</text>
+        <rect x="620" y="440" width="300" height="64" rx="10" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+        <text x="642" y="466" class="t-name">Redacted agent</text>
+        <text x="642" y="486" class="t-note c-relay">NeMo Relay redaction on</text>
+        <rect x="940" y="440" width="300" height="64" rx="10" fill="none" stroke="#f2b544" stroke-width="1.4" stroke-dasharray="7 5"/>
+        <text x="962" y="466" class="t-name">Baseline agent</text>
+        <text x="962" y="486" class="t-note">redaction off, for comparison</text>
+        <text x="620" y="534" class="t-ask">Same agent, same sandbox. Only Relay's redaction differs.</text>
+      </g>
+    </svg>
+    <figcaption>The problem: traces would expose the SSN, and the agent could send customer data to a third party. The goal: evidence without the SSN, and an agent confined to approved destinations.</figcaption>
+  </figure>
+  </div>
+
+  <div class="view arch">
+  <header>
+    <p class="eyebrow">Use case 1 · Red Hat AI × NVIDIA</p>
+    <h1>A sandboxed agent on OpenShift, observed without exposing the SSN</h1>
+    <p class="sub"><b>NVIDIA OpenShell</b> on OpenShift &nbsp;·&nbsp; <b>NeMo Relay</b> &nbsp;·&nbsp; <b>MLflow</b> in Red Hat OpenShift AI</p>
+  </header>
+
+  <figure class="diagram">
+    <svg viewBox="0 0 1280 650" role="img" aria-label="Request path: the support engineer reaches the agent through the OpenShell gateway. The agent pod has no network; its supervisor allows only the LLM call and injects the real key, denies the partner CRM, and relays Relay-redacted spans to a collector that writes them to MLflow in OpenShift AI with its own scoped service-account token.">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#93a4b8"/>
+        </marker>
+        <marker id="ah-shell" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f2b544"/></marker>
+        <marker id="ah-relay" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5fc9b5"/></marker>
+        <marker id="ah-mlflow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#73a9ff"/></marker>
+        <marker id="ah-deny" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6f6f"/></marker>
+      </defs>
+
+      <!-- Laptop side -->
+      <g data-part="engineer">
+        <rect x="16" y="96" width="170" height="72" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="101" y="125" text-anchor="middle" class="t-name">Support engineer</text>
+        <text x="101" y="146" text-anchor="middle" class="t-mono">chat UI · localhost:8000</text>
+      </g>
+
+      <g data-part="ui">
+        <rect x="16" y="470" width="170" height="72" rx="8" fill="#142030" stroke="#73a9ff"/>
+        <text x="101" y="500" text-anchor="middle" class="t-name">MLflow UI</text>
+        <text x="101" y="520" text-anchor="middle" class="t-note">project workspace</text>
+      </g>
+
+      <!-- Cluster -->
+      <g data-part="cluster">
+        <rect id="cluster-box" x="226" y="16" width="800" height="594" rx="14" fill="none" stroke="#3b4d62" stroke-width="1.5"/>
+        <text x="246" y="42" class="t-cap">OPENSHIFT CLUSTER · OPENSHIFT AI</text>
+      </g>
+
+      <g data-part="ns">
+        <rect x="246" y="58" width="548" height="532" rx="10" fill="#101b28" stroke="#3b4d62" stroke-dasharray="5 5"/>
+        <text x="262" y="82" class="t-cap">NAMESPACE uc1-rhoai-openshell = MLFLOW WORKSPACE</text>
+      </g>
+
+      <!-- Gateway -->
+      <g data-part="gateway">
+        <rect x="266" y="98" width="210" height="58" rx="8" fill="#142030" stroke="#f2b544"/>
+        <text x="371" y="122" text-anchor="middle" class="t-name">OpenShell gateway</text>
+        <text x="371" y="142" text-anchor="middle" class="t-note">Helm chart · Kubernetes driver</text>
+      </g>
+
+      <!-- Sandbox boundary -->
+      <g data-part="sandbox">
+        <rect x="266" y="186" width="510" height="236" rx="10" fill="none" stroke="#f2b544" stroke-width="1.5" stroke-dasharray="7 5"/>
+        <text x="320" y="208" class="t-cap c-shell">SANDBOX · restricted-v2 SCC, NO PRIVILEGES</text>
+      </g>
+
+      <!-- Workload pod -->
+      <g data-part="agent">
+        <rect x="282" y="222" width="200" height="184" rx="8" fill="#1a2a3d" stroke="#3b4d62"/>
+        <text x="296" y="246" class="t-name">Agent pod</text>
+        <text x="296" y="263" class="t-note">no network of its own</text>
+        <text x="296" y="290" class="t-body">LangGraph agent</text>
+        <text x="296" y="307" class="t-mono">lookup_customer</text>
+        <text x="296" y="322" class="t-mono">notify_partner_crm</text>
+        <text x="296" y="394" class="t-note">LLM key = placeholder</text>
+      </g>
+      <g data-part="relay">
+        <text x="296" y="352" class="t-body c-relay">NeMo Relay pii_redaction</text>
+        <text x="296" y="369" class="t-mono c-relay">SSN → [REDACTED-SSN]</text>
+      </g>
+
+      <!-- Supervisor pod -->
+      <g data-part="supervisor">
+        <rect x="566" y="222" width="194" height="184" rx="8" fill="#1a2a3d" stroke="#f2b544"/>
+        <text x="580" y="246" class="t-name">Supervisor pod</text>
+        <text x="580" y="263" class="t-note">trusted side of the sandbox</text>
+      </g>
+      <g data-part="sup-egress">
+        <text x="580" y="290" class="t-body">egress policy proxy</text>
+        <text x="580" y="307" class="t-body">LLM key injection</text>
+      </g>
+      <g data-part="sup-trace">
+        <text x="580" y="352" class="t-body">agent trace relay</text>
+        <text x="580" y="369" class="t-mono">stamps sandbox id</text>
+      </g>
+
+      <!-- Flow 1: engineer through the gateway to the agent -->
+      <g data-part="f1">
+        <line class="flow" x1="186" y1="132" x2="262" y2="128" stroke="#f2b544" stroke-width="1.5" marker-end="url(#ah-shell)"/>
+        <line class="flow" x1="300" y1="156" x2="300" y2="218" stroke="#f2b544" stroke-width="1.5" marker-end="url(#ah-shell)"/>
+        <circle class="badge" cx="32" cy="188" r="8" fill="#f2b544"/><text x="32" y="191.5" text-anchor="middle" class="t-badge">1</text>
+        <text x="46" y="192" class="t-flow c-shell">openshell forward</text>
+        <text x="46" y="207" class="t-note">through the gateway</text>
+      </g>
+
+      <!-- Agent to supervisor: every connection goes through it -->
+      <g data-part="a-llm">
+        <text x="524" y="283" text-anchor="middle" class="t-mono">LLM call</text>
+        <line class="flow" x1="482" y1="290" x2="562" y2="290" stroke="#93a4b8" stroke-width="1.3" marker-end="url(#ah)"/>
+      </g>
+      <g data-part="a-crm">
+        <text x="524" y="315" text-anchor="middle" class="t-mono">CRM call</text>
+        <line class="flow" x1="482" y1="322" x2="562" y2="322" stroke="#93a4b8" stroke-width="1.3" marker-end="url(#ah)"/>
+      </g>
+      <g data-part="a-spans">
+        <text x="524" y="365" text-anchor="middle" class="t-mono c-relay">spans</text>
+        <line class="flow" x1="482" y1="372" x2="562" y2="372" stroke="#5fc9b5" stroke-width="1.5" marker-end="url(#ah-relay)"/>
+      </g>
+
+      <!-- External: LLM (allowed) -->
+      <g data-part="llm">
+        <rect x="1062" y="150" width="200" height="66" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="1162" y="177" text-anchor="middle" class="t-name">LLM endpoint</text>
+        <text x="1162" y="197" text-anchor="middle" class="t-note">OpenAI-compatible</text>
+      </g>
+      <g data-part="f2">
+        <line class="flow" x1="760" y1="282" x2="1058" y2="190" stroke="#f2b544" stroke-width="1.6" marker-end="url(#ah-shell)"/>
+        <circle class="badge" cx="796" cy="164" r="8" fill="#f2b544"/><text x="796" y="167.5" text-anchor="middle" class="t-badge">2</text>
+        <text x="810" y="168" class="t-flow c-shell">allow: POST /chat/completions</text>
+        <text x="810" y="184" class="t-note">real key added on the wire</text>
+      </g>
+
+      <!-- External: partner CRM (denied) -->
+      <g data-part="crm">
+        <rect x="1062" y="262" width="200" height="66" rx="8" fill="#142030" stroke="#ff6f6f" stroke-dasharray="4 4"/>
+        <text x="1162" y="289" text-anchor="middle" class="t-name">Partner CRM</text>
+        <text x="1162" y="309" text-anchor="middle" class="t-mono">partner-crm.example.com</text>
+      </g>
+      <g data-part="f3">
+        <line class="flow" x1="760" y1="322" x2="988" y2="303" stroke="#ff6f6f" stroke-width="1.6"/>
+        <g stroke="#ff6f6f" stroke-width="3" stroke-linecap="round">
+          <line x1="992" y1="292" x2="1012" y2="312"/>
+          <line x1="1012" y1="292" x2="992" y2="312"/>
+        </g>
+        <circle class="badge" cx="806" cy="342" r="8" fill="#ff6f6f"/><text x="806" y="345.5" text-anchor="middle" class="t-badge">3</text>
+        <text x="820" y="346" class="t-flow c-deny">denied by policy</text>
+        <text x="820" y="362" class="t-note">refused and logged, nothing leaves</text>
+      </g>
+
+      <!-- Flow 4: spans, supervisor to collector -->
+      <g data-part="f4">
+        <line class="flow" x1="663" y1="406" x2="663" y2="452" stroke="#5fc9b5" stroke-width="1.6" marker-end="url(#ah-relay)"/>
+        <circle class="badge" cx="679" cy="430" r="8" fill="#5fc9b5"/><text x="679" y="433.5" text-anchor="middle" class="t-badge">4</text>
+        <text x="693" y="434" class="t-flow c-relay">spans, SSN-free</text>
+      </g>
+
+      <!-- Collector -->
+      <g data-part="collector">
+        <rect x="566" y="456" width="194" height="96" rx="8" fill="#142030" stroke="#3b4d62"/>
+        <text x="580" y="480" class="t-name">OTel Collector</text>
+        <text x="580" y="500" class="t-body">own SA token, Role scoped</text>
+        <text x="580" y="516" class="t-body">to 2 experiments</text>
+        <text x="580" y="538" class="t-note">routes by Relay mode</text>
+      </g>
+
+      <!-- Workload has no MLflow credential: a note beside the collector -->
+      <g data-part="nocred">
+        <text x="282" y="470" class="t-note">The agent holds no MLflow credential</text>
+        <text x="282" y="486" class="t-note">and has no route to MLflow.</text>
+        <text x="282" y="512" class="t-note">Only the collector writes traces,</text>
+        <text x="282" y="528" class="t-note">with least-privilege RBAC.</text>
+      </g>
+
+      <!-- MLflow in OpenShift AI -->
+      <g data-part="f5a">
+        <line class="flow" x1="760" y1="504" x2="830" y2="504" stroke="#73a9ff" stroke-width="1.6" marker-end="url(#ah-mlflow)"/>
+        <text x="795" y="496" text-anchor="middle" class="t-mono c-mlflow">SA token</text>
+      </g>
+      <g data-part="mlflow">
+        <rect x="834" y="440" width="172" height="120" rx="8" fill="#142030" stroke="#73a9ff" stroke-width="1.5"/>
+        <text x="848" y="466" class="t-name">MLflow in</text>
+        <text x="848" y="484" class="t-name">OpenShift AI</text>
+        <text x="848" y="506" class="t-note">via data science gateway</text>
+        <text x="848" y="528" class="t-note">experiments:</text>
+        <text x="848" y="545" class="t-mono c-mlflow">redacted · baseline</text>
+      </g>
+
+      <!-- Flow 5: MLflow to the UI -->
+      <g data-part="f5b">
+        <path class="flow" d="M920,560 L920,640 L101,640 L101,546" fill="none" stroke="#73a9ff" stroke-width="1.5" marker-end="url(#ah-mlflow)"/>
+        <circle class="badge" cx="318" cy="628" r="8" fill="#73a9ff"/><text x="318" y="631.5" text-anchor="middle" class="t-badge">5</text>
+        <text x="332" y="632" class="t-flow c-mlflow">tool outcomes, timing, errors and the denial, with the SSN redacted</text>
+      </g>
+    </svg>
+    <figcaption>Request path through the demo: gateway, sandboxed agent, supervisor policy, trace relay, collector, MLflow in OpenShift AI.</figcaption>
+  </figure>
+  </div>
+
+  <div class="stage" aria-live="polite">
+    <span class="num" id="stage-num"></span>
+    <span class="label" id="stage-label"></span>
+    <span class="dots" id="stage-dots" aria-hidden="true"></span>
+  </div>
+
+  <section class="key view arch" aria-label="Four layers">
+    <div class="relay" data-layer="relay">
+      <h2>NeMo Relay</h2>
+      <p>Controls what the telemetry contains and what the LLM receives. The SSN is redacted before any span is exported.</p>
+    </div>
+    <div class="shell" data-layer="shell">
+      <h2>NVIDIA OpenShell</h2>
+      <p>Controls where the agent can connect and what secrets it holds. One allowed call; the API key stays outside.</p>
+    </div>
+    <div class="mlflow" data-layer="mlflow">
+      <h2>MLflow in OpenShift AI</h2>
+      <p>Shows what happened and why: successes, the timeout, and the blocked call, per project workspace.</p>
+    </div>
+    <div class="ocp" data-layer="ocp">
+      <h2>Red Hat OpenShift</h2>
+      <p>Runs it all in one project: the sandbox under the default restricted profile, the collector, and MLflow.</p>
+    </div>
+  </section>
+</main>
+
+<div class="chrome">
+  <span><kbd>←</kbd> <kbd>→</kbd> step · <kbd>A</kbd> architecture · <kbd>F</kbd> fullscreen · <kbd>C</kbd> caption</span>
+  <button class="fs" id="fs-btn" type="button">Fullscreen</button>
+</div>
+
+<script>
+  (function () {
+    // One step per narration beat: the title and problem views follow Part 1 of the UC1 video
+    // script, the architecture view follows Part 4 (after the live demo).
+    var INSIDE = ["cluster", "ns", "gateway", "sandbox", "agent", "relay", "supervisor", "sup-egress", "sup-trace",
+                  "a-llm", "a-crm", "a-spans", "f4", "collector", "nocred", "f5a", "mlflow"];
+    var STEPS = [
+      { view: "title", title: "Title", text: "" },
+      { view: "problem", title: "The agent", text: "A support engineer looks up customers by SSN through a LangGraph agent with NeMo Relay",
+        pp: ["agent"] },
+      { view: "problem", color: "var(--deny)", title: "Risk 1: the evidence leaks", text: "Traces record tool inputs and outputs, so the SSN lands in MLflow",
+        pp: ["agent", "risk1"] },
+      { view: "problem", color: "var(--deny)", title: "Risk 2: the agent leaks", text: "A bad integration or a prompt injection can send the record to a third party",
+        pp: ["agent", "risk1", "risk2"] },
+      { view: "problem", color: "var(--ok)", title: "The goal", text: "Full evidence without the SSN, and an agent that only reaches approved destinations",
+        pp: ["agent", "risk1", "risk2", "goal"] },
+      { view: "problem", color: "var(--shell)", title: "Two agents, same sandbox", text: "Redacted and baseline: only Relay's redaction differs",
+        pp: ["agent", "risk1", "risk2", "goal", "two"] },
+      { title: "How it works", text: "A sandboxed agent on OpenShift, observed without exposing the SSN", all: true },
+      { title: "The sandbox", text: "Two pods: the agent has no network, and every connection goes through its supervisor",
+        parts: ["cluster", "ns", "sandbox", "agent", "supervisor", "sup-egress", "sup-trace", "a-llm", "a-crm", "a-spans"], layers: [] },
+      { num: 1, color: "var(--shell)", title: "Reach the agent", text: "The chat UI connects through the OpenShell gateway",
+        parts: ["engineer", "f1", "gateway", "sandbox", "agent"], layers: [] },
+      { num: 2, color: "var(--shell)", title: "Call the LLM", text: "The only allowed call; the supervisor adds the real API key on the way out",
+        parts: ["agent", "relay", "a-llm", "supervisor", "sup-egress", "f2", "llm"], layers: [] },
+      { num: 3, color: "var(--deny)", title: "Block the partner CRM", text: "The supervisor refuses the connection before any data leaves",
+        parts: ["agent", "a-crm", "supervisor", "sup-egress", "f3", "crm"], layers: [] },
+      { num: 4, color: "var(--relay)", title: "Export redacted spans", text: "Relay removes the SSN; the trace relay hands spans to the collector",
+        parts: ["agent", "relay", "a-spans", "supervisor", "sup-trace", "f4", "collector"], layers: [] },
+      { num: 5, color: "var(--mlflow)", title: "Write to MLflow", text: "The collector's own service account, scoped to two experiments; the agent has no MLflow credential",
+        parts: ["collector", "nocred", "f5a", "mlflow", "f5b", "ui"], layers: [] },
+      { color: "var(--relay)", title: "NeMo Relay", text: "Controls what the telemetry contains and what the LLM receives",
+        parts: ["relay", "a-spans", "f4"], layers: ["relay"] },
+      { color: "var(--shell)", title: "NVIDIA OpenShell", text: "Controls where the agent can connect and what secrets it holds",
+        parts: ["gateway", "sandbox", "supervisor", "sup-egress", "sup-trace", "f1", "f2", "f3", "llm", "crm"], layers: ["shell"] },
+      { color: "var(--mlflow)", title: "MLflow in OpenShift AI", text: "Trace analysis and optimization for every run, including the blocked calls",
+        parts: ["f5a", "mlflow", "f5b", "ui"], layers: ["mlflow"] },
+      { color: "var(--ocp)", title: "Red Hat OpenShift", text: "The infrastructure where all of these components run and integrate",
+        parts: INSIDE, layers: ["ocp"], focus: "ocp" },
+      { title: "Four layers", text: "Relay · OpenShell · MLflow · OpenShift", all: true }
+    ];
+
+    var body = document.body;
+    var pparts = Array.prototype.slice.call(document.querySelectorAll("[data-pp]"));
+    var parts = Array.prototype.slice.call(document.querySelectorAll("[data-part]"));
+    var layers = Array.prototype.slice.call(document.querySelectorAll("[data-layer]"));
+    var numEl = document.getElementById("stage-num");
+    var labelEl = document.getElementById("stage-label");
+    var dotsEl = document.getElementById("stage-dots");
+    var stage = document.querySelector(".stage");
+    STEPS.forEach(function () { dotsEl.appendChild(document.createElement("i")); });
+    var dots = dotsEl.children;
+    var current = 0;
+
+    function show(i) {
+      current = Math.max(0, Math.min(STEPS.length - 1, i));
+      var s = STEPS[current];
+      var problem = s.view === "problem";
+      body.classList.toggle("view-title", s.view === "title");
+      body.classList.toggle("view-problem", problem);
+      pparts.forEach(function (el) {
+        el.classList.toggle("on", problem && s.pp.indexOf(el.getAttribute("data-pp")) >= 0);
+      });
+      body.classList.toggle("stepping", !s.view && !s.all);
+      body.classList.toggle("focus-ocp", s.focus === "ocp");
+      if (!s.view) {
+        parts.forEach(function (el) {
+          el.classList.toggle("on", !!s.all || s.parts.indexOf(el.getAttribute("data-part")) >= 0);
+        });
+        layers.forEach(function (el) {
+          el.classList.toggle("on", !!s.all || s.layers.indexOf(el.getAttribute("data-layer")) >= 0);
+        });
+      }
+      stage.style.setProperty("--accent", s.color || "var(--fg)");
+      numEl.textContent = s.num ? String(s.num) : "";
+      labelEl.innerHTML = "";
+      var b = document.createElement("b"); b.textContent = s.title;
+      labelEl.appendChild(b);
+      labelEl.appendChild(document.createTextNode(s.text));
+      for (var d = 0; d < dots.length; d++) {
+        dots[d].className = d === current ? "now" : d < current ? "done" : "";
+      }
+      try { history.replaceState(null, "", "#step-" + current); } catch (e) {}
+    }
+
+    function toggleFullscreen() {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        return;
+      }
+      var el = document.documentElement;
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!req) { body.classList.toggle("is-fs"); return; }
+      try {
+        var p = req.call(el);
+        if (p && p.catch) p.catch(function () { body.classList.toggle("is-fs"); });
+      } catch (e) { body.classList.toggle("is-fs"); }
+    }
+    document.getElementById("fs-btn").addEventListener("click", toggleFullscreen);
+
+    document.addEventListener("keydown", function (e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      var k = e.key;
+      if (k === "ArrowRight" || k === "ArrowDown" || k === "PageDown" || k === "Enter" || (k === " " && !e.shiftKey)) {
+        show(current + 1);
+      } else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp" || k === "Backspace" || (k === " " && e.shiftKey)) {
+        show(current - 1);
+      } else if (k === "Home") {
+        show(0);                                   // the title
+      } else if (k === "0") {
+        show(1);                                   // the first problem step
+      } else if (k === "End") {
+        show(STEPS.length - 1);
+      } else if (k >= "1" && k <= "5") {
+        for (var j = 0; j < STEPS.length; j++) {   // jump to numbered flow step 1-5
+          if (STEPS[j].num === Number(k)) { show(j); break; }
+        }
+      } else if (k === "a" || k === "A") {
+        for (var a = 0; a < STEPS.length; a++) {   // jump to the architecture overview
+          if (!STEPS[a].view) { show(a); break; }
+        }
+      } else if (k === "f" || k === "F") {
+        toggleFullscreen();
+      } else if (k === "c" || k === "C") {
+        body.classList.toggle("no-caption");
+      } else if (k === "Escape") {
+        body.classList.remove("is-fs");
+        return;
+      } else {
+        return;
+      }
+      e.preventDefault();
+    });
+
+    // Hide the cursor and the key hint while recording; any mouse move brings them back.
+    var idleTimer;
+    function wake() {
+      body.classList.remove("idle");
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(function () { body.classList.add("idle"); }, 2500);
+    }
+    document.addEventListener("mousemove", wake);
+    wake();
+
+    var m = /^#step-(\d+)$/.exec(location.hash);
+    show(m ? Number(m[1]) : 0);
+  })();
+</script>
