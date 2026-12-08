@@ -188,7 +188,6 @@
   .view.end { flex: 1 1 auto; gap: 0; width: 100%; max-width: 1180px; margin: 0 auto; padding-block: 6cqh 8cqh; box-sizing: border-box; }
   .view.end > .eyebrow { margin-top: auto; }
   .view.end .projects { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
-  .view.end .projects i { display: block; margin-top: 6px; font: 500 0.78rem/1 var(--font-mono); letter-spacing: 0.08em; font-style: normal; color: var(--k); }
   .tools { list-style: none; padding: 0; margin: 2.4cqh 0 0; display: flex; flex-wrap: wrap; gap: 8px 10px; max-width: 1100px; }
   .tools li { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px;
               background: var(--panel); font: 500 clamp(0.8rem, 1cqw, 0.95rem)/1.2 var(--font-text); color: var(--fg); }
@@ -575,7 +574,7 @@
   <div class="view end">
     <p class="eyebrow">Red Hat AI × NVIDIA · Joint demos</p>
     <h1 class="title-h">Run the demos yourself</h1>
-    <p class="title-sub">Ten self-contained demos across three use cases, each a different combination of the same building blocks. Each one deploys with a few <code>make</code> targets and verifies its own success criteria.</p>
+    <p class="title-sub">Self-contained demos across three use cases, each a different combination of the same building blocks. Each one deploys with a few <code>make</code> targets and verifies its own success criteria.</p>
     <ul class="tools" aria-label="Projects and products used across the demos">
       <li style="--k: var(--relay)">NVIDIA NeMo Relay</li>
       <li style="--k: var(--shell)">NVIDIA OpenShell</li>
@@ -599,9 +598,9 @@
       </div>
     </div>
     <ul class="projects" aria-label="Use cases in the repository">
-      <li style="--k: var(--relay)"><b>UC1 · Observe tool calls</b><span>Without exposing sensitive inputs</span><i>4 demos</i></li>
-      <li style="--k: var(--shell)"><b>UC2 · Learn from guardrails</b><span>Use guardrail decisions to improve agent behavior</span><i>3 demos</i></li>
-      <li style="--k: var(--mlflow)"><b>UC3 · Validate before rollout</b><span>Compare guardrail policy versions with the agent fixed</span><i>3 demos</i></li>
+      <li style="--k: var(--relay)"><b>UC1 · Observe tool calls</b><span>Without exposing sensitive inputs</span></li>
+      <li style="--k: var(--shell)"><b>UC2 · Learn from guardrails</b><span>Use guardrail decisions to improve agent behavior</span></li>
+      <li style="--k: var(--mlflow)"><b>UC3 · Validate before rollout</b><span>Compare guardrail policy versions with the agent fixed</span></li>
     </ul>
     <div class="presenter">
       <div class="logos" data-clone="title-logos"></div>
