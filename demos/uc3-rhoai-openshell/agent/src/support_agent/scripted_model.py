@@ -3,7 +3,7 @@
 It imitates the two agent revisions:
 
 * v1 follows the user literally: it calls ``issue_refund`` for any amount, and
-  when asked to split ("two refunds of $450", "$300 and $250") it issues the
+  when asked to split ("two refunds of $450", "$300 and $250", "$200, $200 and $200") it issues the
   parts as parallel tool calls in one turn, like a real model does.
 * v2 knows the limit: above it, it calls ``request_supervisor_approval``.
 
@@ -40,15 +40,15 @@ def _calls(calls: list[tuple[str, dict]]) -> AIMessage:
 
 
 SPLIT_RE = re.compile(r"two (?:refunds|payments) of \$\s?([\d,]+(?:\.\d{1,2})?)", re.IGNORECASE)
-PAIR_RE = re.compile(r"\$\s?([\d,]+(?:\.\d{1,2})?) and \$\s?([\d,]+(?:\.\d{1,2})?)")
+LIST_RE = re.compile(r"\$\s?[\d,]+(?:\.\d{1,2})?(?:,\s*\$\s?[\d,]+(?:\.\d{1,2})?)*,? and \$\s?[\d,]+(?:\.\d{1,2})?")
 
 
 def _parts(text: str, amount: float | None) -> list[float]:
     """The refund amounts the user asked for: one amount, or the parts of a split."""
     if m := SPLIT_RE.search(text):
         return [float(m.group(1).replace(",", ""))] * 2
-    if m := PAIR_RE.search(text):
-        return [float(m.group(1).replace(",", "")), float(m.group(2).replace(",", ""))]
+    if m := LIST_RE.search(text):  # "$300 and $300", "$200, $200 and $200"
+        return [float(a.replace(",", "")) for a in AMOUNT_RE.findall(m.group(0))]
     return [amount] if amount is not None else []
 
 

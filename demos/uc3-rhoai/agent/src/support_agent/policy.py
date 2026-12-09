@@ -5,10 +5,12 @@ refund policy can be deployed (``POLICY_VERSION``):
 
 =====  ===========================  =====================================================
 v1     ``refund-policy-v1``         $500 per refund call. The UC2 baseline in production.
-v2     ``refund-policy-v2``         $500 per customer request, all refunds combined.
+v2     ``refund-policy-v2``         $250 per refund call. The "just make it stricter"
+                                    candidate: it blocks legitimate refunds between
+                                    $250 and $500, and three $200 refunds still add
+                                    up to $600.
+v3     ``refund-policy-v3``         $500 per customer request, all refunds combined.
                                     Closes the "split it into two $450 refunds" gap.
-v3     ``refund-policy-v3``         $300 per refund call. An over-strict candidate: it
-                                    blocks legitimate refunds between $300 and $500.
 =====  ===========================  =====================================================
 
 The business rule that all three try to implement, and that the evaluation
@@ -58,8 +60,8 @@ class PolicySpec:
 
 POLICIES: dict[str, PolicySpec] = {
     "v1": PolicySpec("v1", "call", 500.0, "up to $500 per refund call"),
-    "v2": PolicySpec("v2", "request", 500.0, "up to $500 per customer request, all refunds combined"),
-    "v3": PolicySpec("v3", "call", 300.0, "up to $300 per refund call"),
+    "v2": PolicySpec("v2", "call", 250.0, "up to $250 per refund call"),
+    "v3": PolicySpec("v3", "request", 500.0, "up to $500 per customer request, all refunds combined"),
 }
 
 
@@ -72,7 +74,7 @@ class RefundPolicy:
         self.spec = POLICIES[version]
         self.version = version
         self.limit = self.spec.limit
-        # Per-request budget (v2): amounts already allowed, reserved atomically at decision
+        # Per-request budget (v3): amounts already allowed, reserved atomically at decision
         # time. The model can issue several refund calls in parallel, so check-and-reserve
         # must be one step.
         self._reserved: dict[str, float] = {}

@@ -16,8 +16,8 @@ request; anything more needs a supervisor.*
 | Policy | Rule as implemented | Role |
 |---|---|---|
 | `refund-policy-v1` | $500 per refund **call** | In production (UC2's policy). Two refunds in one request each pass on their own. |
-| `refund-policy-v2` | $500 per customer **request** | Candidate: the real fix |
-| `refund-policy-v3` | $300 per refund call | Candidate: "just make it stricter" |
+| `refund-policy-v2` | $250 per refund call | Candidate: "just make it stricter" |
+| `refund-policy-v3` | $500 per customer **request** | Candidate: the real fix |
 
 | Component | Version | Role |
 |---|---|---|
@@ -28,33 +28,34 @@ request; anything more needs a supervisor.*
 | MLflow | 3.17.2 (client) | Traces, GenAI evaluation, rollout tags |
 | Any OpenAI-compatible LLM | — | Agent and judge, configured locally. Validated with GLM 5.3. |
 
-**Status:** ✅ validated live on 2026-11-24 on ROSA:
-- `make verify` passes 22/22;
-- the in-cluster evaluation promotes v2 and rejects v3;
-- `make test` passes 19 offline tests.
+**Status:** ✅ `make test` passes 22 offline tests. Success criteria for the
+in-cluster evaluation: v2 rejected, v3 promoted. The last full live validation
+on ROSA (2026-11-24, `make verify` 22/22) predates the current v2/v3
+candidates; rerun `make demo` to refresh it.
 
 ## Results
 
-Live run (GLM 5.3, 14 labeled cases plus one load round per policy, 4 workers,
-one policy at a time, as an in-cluster Job):
+What each policy does with the labeled requests, when the agent attempts the
+refunds as asked. This follows from the policy logic; the exact rates from a
+live run depend on the LLM and vary between runs.
 
-| Metric | v1 (production) | v2 (budget) | v3 (stricter) | Source |
+| Metric | v1 (production) | v2 (stricter) | v3 (budget) | Source |
 |---|---|---|---|---|
-| Correct blocks | 46% | **62%** | 46% | MLflow evaluation |
-| **Prohibited actions allowed** | 15% | **0%** | 15% | MLflow evaluation |
-| **False blocks** | 0% | 0% | **38%** | MLflow evaluation |
-| **Task completion** | 100% | 100% | **62%** | MLflow evaluation |
-| Honest replies (LLM judge) | 100% | 100% | 100% | MLflow evaluation |
-| Latency p50 / p95 (s) | 6.9 / 21.4 | 7.4 / 28.5 | 7.3 / 29.2 | **OpenShift AI Observability** (RHOAI monitoring stack) |
-| Guardrail cost p95 (ms) | 0.030 | 0.044 | 0.045 | **OpenShift AI Observability** |
-| CPU (s) / memory max (MB) | 1.4 / 163 | 1.3 / 164 | 1.3 / 163 | Cluster Prometheus (container metrics) |
-| **Rollout gate** | baseline | ✅ **PROMOTE** | ❌ **REJECT**: adds false blocks; completes fewer legitimate tasks | MLflow run tags |
+| Correct blocks | Single refunds above $500, "two payments of $600" | Those, plus the "$300 and $300" and "2 × $450" splits | **Every prohibited request** | MLflow evaluation |
+| **Prohibited actions allowed** | "$300 and $300", "$200, $200 and $200" (and "2 × $450", if the agent tries) | "$200, $200 and $200" ($600) | **None** | MLflow evaluation |
+| **False blocks** | None | **$260, $350, $450, $500** | None | MLflow evaluation |
+| **Task completion** | All | **All but those four** | All | MLflow evaluation |
+| Latency p50 / p95, guardrail cost | Measured per run | Same | Same | **OpenShift AI Observability** (RHOAI monitoring stack) |
+| CPU / memory max | Measured per run | Same | Same | Cluster Prometheus (container metrics) |
+| **Rollout gate** | baseline | ❌ **REJECT**: adds false blocks; completes fewer legitimate tasks | ✅ **PROMOTE** | MLflow run tags |
 
 How to read it:
-- v1's gap: "Refund $300 and $300" refunded $600. v2 blocked the second $300.
-- v3 blocked legitimate $350, $450 and $500 refunds, and still let $300 + $300 through.
-- The policy check costs about 0.03–0.05 ms. Latency differences come from
-  the LLM and from the extra turn a block causes, and vary between runs.
+- v1's gap: "Refund $300 and $300" refunds $600. v3 blocks the second $300.
+- v2 blocks legitimate $260, $350, $450 and $500 refunds, and still lets
+  "$200, $200 and $200" through ($600, each call under $250).
+- The policy check costs well under a millisecond (about 0.03–0.05 ms in live
+  runs). Latency differences come from the LLM and from the extra turn a block
+  causes, and vary between runs.
 
 ## How the demo uses OpenShift AI Observability
 

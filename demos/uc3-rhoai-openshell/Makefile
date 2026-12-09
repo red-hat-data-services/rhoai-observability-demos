@@ -143,9 +143,9 @@ define wait_agent
 endef
 
 .PHONY: help check agent-sandbox-install openshell-install openshell-uninstall gateway gateway-stop \
-        bootstrap deploy monitoring-access build provider provider-reset sandboxes forward up up-scripted \
+        bootstrap reset-data deploy monitoring-access build provider provider-reset sandboxes forward up up-scripted \
         scenarios eval evidence verify demo probe deny-log policy-show logs collector-logs span-metrics \
-        term status down clean test lint
+        keepalive term status down clean test lint
 
 help: ## Show targets
 	@grep -h -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-22s %s\n", $$1, $$2}'
@@ -213,6 +213,9 @@ gateway-stop: ## Stop the gateway port-forward
 bootstrap: ## Create the trace, evaluation and not-granted experiments (as you, the cluster user)
 	$(UV_RUN) env $(user_mlflow_env) python -m support_agent.bootstrap_rhoai \
 	  $(TRACE_EXPERIMENT) $(EVAL_EXPERIMENT) $(NOT_GRANTED_EXPERIMENT)
+
+reset-data: ## Delete all traces, evaluation runs and the labeled dataset in the demo experiments (keeps the experiments)
+	$(UV_RUN) env $(user_mlflow_env) python -m support_agent.reset_data $(TRACE_EXPERIMENT) $(EVAL_EXPERIMENT)
 
 deploy: ## Apply the collector, the identities, the ServiceMonitor and the image builds (openshift/template.yaml)
 	$(OC) process -f openshift/template.yaml $(TEMPLATE_ARGS) \
@@ -347,6 +350,9 @@ collector-logs: ## Follow the trace collector (between the OpenShell relay and M
 span-metrics: ## Show the collector's span metrics for the request and guardrail spans (what Observability scrapes)
 	@$(OC) get --raw "/api/v1/namespaces/$(NAMESPACE)/services/uc3-otel-collector:8889/proxy/metrics" \
 	  | grep -E '^uc3_spans_calls_total\{.*span_name="(support-request|refund-policy-v[0-9])"' || echo "(no span metrics yet)"
+
+keepalive: ## Keep the chat UIs up during a demo or recording: repairs the gateway port-forward and the agent forwards (Ctrl-C to stop)
+	@scripts/keepalive.sh
 
 term: gateway ## OpenShell TUI: live sandbox activity, including action=deny events
 	$(OPENSHELL) term

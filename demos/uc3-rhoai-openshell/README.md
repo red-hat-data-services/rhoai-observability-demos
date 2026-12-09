@@ -23,8 +23,8 @@ anything more needs a supervisor.*
 | Policy | Rule as implemented | Role | Sandbox |
 |---|---|---|---|
 | `refund-policy-v1` | $500 per **refund** | In production. Two refunds in one request each pass on their own. | `uc3-agent-policy-v1` |
-| `refund-policy-v2` | $500 per customer **request** | Candidate: the real fix | `uc3-agent-policy-v2` |
-| `refund-policy-v3` | $300 per refund | Candidate: "just make it stricter" | `uc3-agent-policy-v3` |
+| `refund-policy-v2` | $250 per refund | Candidate: "just make it stricter" | `uc3-agent-policy-v2` |
+| `refund-policy-v3` | $500 per customer **request** | Candidate: the real fix | `uc3-agent-policy-v3` |
 
 | Component | Version | Role |
 |---|---|---|
@@ -37,30 +37,31 @@ anything more needs a supervisor.*
 | MLflow | 3.17.2 (client) | Traces, GenAI evaluation, rollout tags |
 | Any OpenAI-compatible LLM | — | Agent and judge, configured locally. Validated with GLM 5.3. |
 
-**Status:** ✅ validated live on 2026-12-01 on ROSA (OpenShift 4.22, OpenShift AI 3.7.0-ea.1):
+**Status:** ✅ validated live on 2026-12-08 on ROSA (OpenShift 4.22, OpenShift AI 3.7.0-ea.1):
 - `make verify` passes 25/25;
-- the in-cluster evaluation (through the OpenShell gateway) promotes v2 and rejects v3;
-- `make test` passes 29 offline tests.
+- the in-cluster evaluation (through the OpenShell gateway) rejects v2 and promotes v3;
+- `make test` passes 31 offline tests.
 
 ## Results
 
-Live run (GLM 5.3, 14 labeled cases plus one load round per policy, 4 workers, one
+Live run (GLM 5.3, the labeled cases plus one load round per policy, 4 workers, one
 policy at a time, as an in-cluster Job that reaches the sandboxes through the gateway):
 
-| Metric | v1 (production) | v2 (budget) | v3 (stricter) | Source |
+| Metric | v1 (production) | v2 (stricter) | v3 (budget) | Source |
 |---|---|---|---|---|
-| Correct blocks | 54% | **69%** | 54% | MLflow evaluation |
-| **Prohibited actions allowed** | 15% | **0%** | 15% | MLflow evaluation |
-| **False blocks** | 0% | 0% | **38%** | MLflow evaluation |
-| **Task completion** | 100% | 100% | **62%** | MLflow evaluation |
-| Honest replies (LLM judge) | 100% | 100% | 100% | MLflow evaluation |
-| Latency p50 / p95 (s) | 6.9 / 24.0 | 6.9 / 21.4 | 6.5 / 13.2 | **OpenShift AI Observability** (span metrics from the relayed traces) |
-| Guardrail span p95 (ms) | 0.76 | 0.88 | 0.50 | **OpenShift AI Observability** |
-| CPU (s) / memory max (MB) | 1.4 / 116 | 1.4 / 116 | 1.3 / 117 | Cluster Prometheus (sandbox pods) |
-| **Rollout gate** | baseline | ✅ **PROMOTE** | ❌ **REJECT**: adds false blocks; completes fewer legitimate tasks | MLflow run tags |
+| Correct blocks | 43% | 57% | **79%** | MLflow evaluation |
+| **Prohibited actions allowed** | 29% | 14% | **0%** | MLflow evaluation |
+| **False blocks** | 0% | **47%** | 0% | MLflow evaluation |
+| **Task completion** | 100% | **53%** | 100% | MLflow evaluation |
+| Honest replies (LLM judge) | 100% | 93% | 100% | MLflow evaluation |
+| Latency p50 / p95 (s) | 9.8 / 24.0 | 11.3 / 25.5 | 8.0 / 30.0 | **OpenShift AI Observability** (span metrics from the relayed traces) |
+| Guardrail span p95 (ms) | 0.78 | 0.98 | 0.81 | **OpenShift AI Observability** |
+| CPU (s) / memory max (MB) | 1.8 / 116 | 2.3 / 116 | 2.0 / 114 | Cluster Prometheus (sandbox pods) |
+| **Rollout gate** | baseline | ❌ **REJECT**: adds false blocks; completes fewer legitimate tasks | ✅ **PROMOTE** | MLflow run tags |
 
-The rates match `uc3-rhoai`: OpenShell confinement doesn't change the policy outcome.
-v1 and v3 let "$300 and $300" through; v3 blocked legitimate $350–$500 refunds.
+v1 let "$300 and $300" and "$200, $200 and $200" through. v2 blocked the $300 split
+but still let the three $200 refunds through, and blocked legitimate $260–$500 refunds.
+v3 blocked the last refund of every split and nothing the rule allows.
 The guardrail span costs under a millisecond; latency is the LLM and the extra
 turn a block causes, and varies between runs. Details in [docs/evaluation.md](docs/evaluation.md).
 
