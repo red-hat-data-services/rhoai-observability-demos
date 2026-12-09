@@ -53,7 +53,9 @@ a tool failure. The revised agent attempts fewer prohibited actions while still
 completing legitimate tasks.
 
 ➡️ Implemented in [`demos/uc2-community`](../demos/uc2-community),
-[`demos/uc2-rhoai`](../demos/uc2-rhoai) and [`demos/uc2-openshell`](../demos/uc2-openshell).
+[`demos/uc2-rhoai`](../demos/uc2-rhoai), [`demos/uc2-openshell`](../demos/uc2-openshell)
+and [`demos/uc2-rhoai-openshell`](../demos/uc2-rhoai-openshell) (the two-layer version on
+OpenShift AI, with both agent versions in OpenShell sandboxes on the cluster).
 
 ---
 

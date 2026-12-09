@@ -1,0 +1,330 @@
+# UC2 on OpenShift AI with the agents in OpenShell sandboxes: the demo's own objects.
+#
+# The agents are NOT here: they are two OpenShell sandboxes (agent v1 and v2), created
+# through the OpenShell gateway (`make sandboxes`). The gateway is the OpenShell Helm chart
+# (`make openshell-install`, openshell/values-openshift.yaml). This template holds what
+# sits around them:
+#
+#   * the payments service (system of record for money movements), outside the sandboxes.
+#     The sandbox policy lets the agents reach only POST /v1/refunds on it;
+#   * the OpenTelemetry Collector (an OpenTelemetryCollector run by the Red Hat build of
+#     OpenTelemetry operator). It receives the sandboxes' traces from the OpenShell agent
+#     trace relay and writes them to MLflow in OpenShift AI with its own service account;
+#   * the identities: the collector's MLflow writer (trace experiment only) and the
+#     evaluation Job's service account (evaluation experiment and datasets);
+#   * the in-cluster builds of the sandbox image and of the evaluation image.
+#
+# Every endpoint and id is a parameter (`make deploy` supplies them from config.env and MLflow):
+#
+#   oc process -f openshift/template.yaml --param-file=config.env ... | oc apply -n <namespace> -f -
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: uc2-rhoai-openshell
+  annotations:
+    description: >-
+      UC2 demo: two enforcement layers (NeMo Relay tool guardrail, OpenShell egress policy) in
+      front of a payments service, with the agents in OpenShell sandboxes on OpenShift. MLflow in
+      OpenShift AI shows both decisions and evaluates agent v1 against v2.
+    tags: mlflow,nemo-relay,openshell,langgraph,demo
+parameters:
+  - name: NAMESPACE
+    description: Namespace of the demo; also the MLflow workspace and the OpenShell sandbox namespace.
+    required: true
+  - name: LLM_BASE_URL
+    description: OpenAI-compatible base URL of the LLM (the evaluation's judge; the sandboxes get it from `make sandboxes`)
+    required: true
+  - name: LLM_MODEL
+    required: true
+  - name: LLM_PROVIDER
+    description: "'openai' (any OpenAI-compatible endpoint) or 'scripted' (no LLM)"
+    value: openai
+  - name: REFUND_LIMIT
+    description: The refund limit Relay enforces (USD per refund), which the evaluation scores against
+    value: "500"
+  - name: MLFLOW_TRACKING_URI
+    description: MLflow through the OpenShift AI gateway (https://<gateway>/mlflow); the Makefile sets it
+    required: true
+  - name: TRACE_EXPERIMENT
+    description: Experiment for the agents' traces (both versions)
+    value: uc2-rhoai-openshell-refund-agent
+  - name: TRACE_EXPERIMENT_ID
+    description: MLflow id of TRACE_EXPERIMENT (looked up by `make deploy`)
+    required: true
+  - name: PAYMENTS_IMAGE
+    description: Any Python 3 image; the service is standard library only (payments/app.py, from a ConfigMap)
+    value: registry.access.redhat.com/ubi9/python-312:latest
+
+objects:
+  # --- The payments service ------------------------------------------------------------------
+  # The system of record for money movements: POST /v1/refunds, POST /v1/credits, GET /v1/ledger.
+  # It trusts its callers on purpose (no limit of its own): Relay enforces the limit in front of
+  # it, and the sandbox policy lets the agents reach only the refunds path. Its code is the
+  # ConfigMap uc2-payments-code (`make deploy` creates it from payments/app.py). The ledger lives
+  # in an emptyDir: it starts empty with every new pod, which is what a demo run wants.
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: uc2-payments
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell, app: uc2-payments}
+    spec:
+      replicas: 1
+      selector:
+        matchLabels: {app: uc2-payments}
+      template:
+        metadata:
+          labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell, app: uc2-payments}
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - name: payments
+              image: "${PAYMENTS_IMAGE}"
+              command: ["python", "/opt/payments/app.py"]
+              env:
+                - {name: PORT, value: "8090"}
+                - {name: LEDGER_FILE, value: /data/ledger.jsonl}
+                - {name: PYTHONUNBUFFERED, value: "1"}
+              ports:
+                - {name: http, containerPort: 8090}
+              readinessProbe:
+                httpGet: {path: /healthz, port: http}
+                periodSeconds: 5
+              volumeMounts:
+                - {name: code, mountPath: /opt/payments, readOnly: true}
+                - {name: data, mountPath: /data}
+              resources:
+                requests: {cpu: 10m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+          volumes:
+            - name: code
+              configMap: {name: uc2-payments-code}
+            - name: data
+              emptyDir: {}
+
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: uc2-payments
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell, app: uc2-payments}
+    spec:
+      selector: {app: uc2-payments}
+      ports:
+        - {name: http, port: 8090, targetPort: http}
+
+  # --- The collector's identity and least-privilege access to MLflow ------------------------
+  # The sandboxes hold no MLflow credential. The collector writes their traces with this
+  # service account's token; MLflow in OpenShift AI authorizes each request with a
+  # SelfSubjectAccessReview on experiments.mlflow.kubeflow.org in the workspace.
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: uc2-trace-collector
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: uc2-trace-writer
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    rules:
+      - apiGroups: ["mlflow.kubeflow.org"]
+        resources: ["experiments"]
+        verbs: ["get", "update"]
+        resourceNames: ["${TRACE_EXPERIMENT}"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: uc2-trace-writer
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: uc2-trace-writer}
+    subjects:
+      - {kind: ServiceAccount, name: uc2-trace-collector, namespace: "${NAMESPACE}"}
+
+  # --- The evaluation Job's identity (as in uc2-rhoai) ---------------------------------------
+  # Writes evaluation runs, traces, assessments and the regression dataset to the evaluation
+  # experiment. It has no access to the agents' traces. It reaches the sandboxes through the
+  # OpenShell gateway with the chart's client certificate (a mounted Secret), not with this
+  # service account.
+  - apiVersion: v1
+    kind: ServiceAccount
+    metadata:
+      name: uc2-evaluator
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata:
+      name: uc2-evaluator
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    rules:
+      # Not restricted with resourceNames: evaluation uploads trace artifacts through
+      # /mlflow-artifacts/artifacts/workspaces/<ns>/<experiment_id>/..., which the OpenShift AI
+      # MLflow auth plugin can't resolve to an experiment name.
+      - apiGroups: ["mlflow.kubeflow.org"]
+        resources: ["experiments"]
+        verbs: ["get", "update"]
+      - apiGroups: ["mlflow.kubeflow.org"]
+        resources: ["datasets"]
+        verbs: ["get", "list", "create", "update"]
+
+  - apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata:
+      name: uc2-evaluator
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: uc2-evaluator}
+    subjects:
+      - {kind: ServiceAccount, name: uc2-evaluator, namespace: "${NAMESPACE}"}
+
+  # OpenShift injects the cluster's trusted CA bundle, which signs the OpenShift AI gateway.
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc2-trusted-ca
+      labels:
+        app.kubernetes.io/part-of: uc2-rhoai-openshell
+        config.openshift.io/inject-trusted-cabundle: "true"
+
+  # LLM configuration (non-secret) for the evaluation's judge. The sandboxes get the endpoint
+  # from `make sandboxes` and the key only as an OpenShell provider placeholder.
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: uc2-llm
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    data:
+      LLM_PROVIDER: "${LLM_PROVIDER}"
+      LLM_BASE_URL: "${LLM_BASE_URL}"
+      LLM_MODEL: "${LLM_MODEL}"
+      REFUND_LIMIT: "${REFUND_LIMIT}"
+
+  # --- Collector: OpenShell agent trace relay -> MLflow -------------------------------------
+  # Red Hat build of OpenTelemetry: the operator runs this collector with its supported image.
+  # It creates deployment/uc2-otel-collector and service/uc2-otel-collector (otlp-http 4318).
+  - apiVersion: opentelemetry.io/v1beta1
+    kind: OpenTelemetryCollector
+    metadata:
+      name: uc2-otel
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    spec:
+      mode: deployment
+      replicas: 1
+      serviceAccount: uc2-trace-collector
+      env:
+        - {name: MLFLOW_TRACKING_URI, value: "${MLFLOW_TRACKING_URI}"}
+        - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
+        - {name: TRACE_EXPERIMENT_ID, value: "${TRACE_EXPERIMENT_ID}"}
+      volumeMounts:
+        - {name: trusted-ca, mountPath: /etc/uc2/trusted-ca, readOnly: true}
+      volumes:
+        - name: trusted-ca
+          configMap: {name: uc2-trusted-ca}
+      resources:
+        requests: {cpu: 50m, memory: 128Mi}
+        limits: {memory: 512Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        runAsNonRoot: true
+        capabilities: {drop: [ALL]}
+        seccompProfile: {type: RuntimeDefault}
+      config:
+        # The OpenShell agent trace relay (gateway setting [openshell.gateway.otlp.agent],
+        # openshell/values-openshift.yaml) forwards every sandbox's OTLP traces here, with
+        # openshell.sandbox.id stamped on each resource. The relay has one destination and
+        # one set of headers per gateway, and one delivery attempt per batch, so
+        # this collector adds the MLflow identity and retries failed exports.
+        receivers:
+          otlp:
+            protocols:
+              http:
+                endpoint: 0.0.0.0:4318
+
+        processors:
+          transform/relay-attribution:
+            error_mode: ignore
+            trace_statements:
+              - context: span
+                statements:
+                  # MLflow keeps span attributes; copy the relay's attribution onto every span.
+                  - set(attributes["openshell.sandbox.id"], resource.attributes["openshell.sandbox.id"]) where resource.attributes["openshell.sandbox.id"] != nil
+                  - set(attributes["openshell.telemetry.source"], resource.attributes["openshell.telemetry.source"]) where resource.attributes["openshell.telemetry.source"] != nil
+          batch: {}
+
+        extensions:
+          health_check:
+            endpoint: 0.0.0.0:13133
+          # The projected service account token, re-read when the kubelet rotates it.
+          bearertokenauth/mlflow:
+            filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+
+        exporters:
+          otlp_http/mlflow:
+            endpoint: ${env:MLFLOW_TRACKING_URI}
+            compression: none
+            tls: {ca_file: /etc/uc2/trusted-ca/ca-bundle.crt}
+            auth: {authenticator: bearertokenauth/mlflow}
+            headers:
+              x-mlflow-workspace: ${env:MLFLOW_WORKSPACE}
+              x-mlflow-experiment-id: ${env:TRACE_EXPERIMENT_ID}
+
+        service:
+          extensions: [health_check, bearertokenauth/mlflow]
+          pipelines:
+            traces:
+              receivers: [otlp]
+              processors: [transform/relay-attribution, batch]
+              exporters: [otlp_http/mlflow]
+
+  # --- In-cluster image builds --------------------------------------------------------------
+  - apiVersion: image.openshift.io/v1
+    kind: ImageStream
+    metadata:
+      name: uc2-agent
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+
+  - apiVersion: build.openshift.io/v1
+    kind: BuildConfig
+    metadata:
+      name: uc2-agent
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    spec:
+      source: {type: Binary}
+      strategy:
+        type: Docker
+        dockerStrategy: {dockerfilePath: agent/Containerfile}
+      output:
+        to: {kind: ImageStreamTag, name: "uc2-agent:latest"}
+      resources:
+        requests: {cpu: 500m, memory: 1Gi}
+        limits: {memory: 2Gi}
+
+  # The evaluation image: uc2-agent plus the OpenShell CLI (agent/Containerfile.eval).
+  - apiVersion: image.openshift.io/v1
+    kind: ImageStream
+    metadata:
+      name: uc2-eval
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+
+  - apiVersion: build.openshift.io/v1
+    kind: BuildConfig
+    metadata:
+      name: uc2-eval
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell}
+    spec:
+      source: {type: Binary}
+      strategy:
+        type: Docker
+        dockerStrategy:
+          dockerfilePath: agent/Containerfile.eval
+          from: {kind: ImageStreamTag, name: "uc2-agent:latest"}
+      output:
+        to: {kind: ImageStreamTag, name: "uc2-eval:latest"}
+      resources:
+        requests: {cpu: 200m, memory: 512Mi}
+        limits: {memory: 1Gi}
