@@ -1,0 +1,108 @@
+# UC2 evaluation (agent v1 vs v2) as an in-cluster Job (`make eval` creates one per run).
+#
+# The agents are OpenShell sandboxes, which accept no inbound connection from the pod
+# network. The Job first opens 127.0.0.1:<port> to both sandboxes through the in-cluster
+# OpenShell gateway (support_agent.openshell_forward, with the chart's client certificate
+# from the Secret openshell-client-tls), then runs the MLflow GenAI evaluation there: the
+# same regression cases for both versions, code scorers plus an LLM judge, one MLflow run
+# per version. Authenticates to MLflow as the uc2-evaluator service account; the judge's
+# API key comes from the same Secret as the agents', so it never leaves the cluster.
+apiVersion: template.openshift.io/v1
+kind: Template
+metadata:
+  name: uc2-rhoai-openshell-evaluation
+parameters:
+  - name: NAMESPACE
+    required: true
+  - name: RUN_ID
+    description: Suffix for the Job name
+    required: true
+  - name: LLM_API_KEY_SECRET
+    required: true
+  - name: LLM_API_KEY_SECRET_KEY
+    value: api-key
+  - name: MLFLOW_TRACKING_URI
+    description: MLflow through the OpenShift AI gateway (https://<gateway>/mlflow); the Makefile sets it
+    required: true
+  - name: EVAL_EXPERIMENT
+    value: uc2-rhoai-openshell-refund-agent-eval
+  - name: EVAL_DATASET
+    value: uc2-rhoai-openshell-refund-policy-regression
+  - name: EVAL_ARGS
+    description: Extra arguments, e.g. --no-judge
+    value: ""
+  - name: EVAL_WORKERS
+    value: "4"
+  - name: V1_SANDBOX
+    value: uc2-agent-v1
+  - name: V2_SANDBOX
+    value: uc2-agent-v2
+  - name: V1_PORT
+    description: The loopback port each agent listens on inside its sandbox (`make sandboxes`)
+    value: "8000"
+  - name: V2_PORT
+    value: "8001"
+objects:
+  - apiVersion: batch/v1
+    kind: Job
+    metadata:
+      name: "uc2-eval-${RUN_ID}"
+      labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell, app: uc2-eval}
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels: {app.kubernetes.io/part-of: uc2-rhoai-openshell, app: uc2-eval}
+        spec:
+          serviceAccountName: uc2-evaluator
+          restartPolicy: Never
+          containers:
+            - name: eval
+              image: "image-registry.openshift-image-registry.svc:5000/${NAMESPACE}/uc2-eval:latest"
+              imagePullPolicy: Always
+              command: ["sh", "-c"]
+              args:
+                - >-
+                  python -m support_agent.openshell_forward
+                  ${V1_SANDBOX}=${V1_PORT} ${V2_SANDBOX}=${V2_PORT} &&
+                  exec python -m support_agent.evaluation
+                  --agent v1=http://127.0.0.1:${V1_PORT} --agent v2=http://127.0.0.1:${V2_PORT} ${EVAL_ARGS}
+              env:
+                - name: JUDGE_BASE_URL
+                  valueFrom: {configMapKeyRef: {name: uc2-llm, key: LLM_BASE_URL}}
+                - name: JUDGE_MODEL
+                  valueFrom: {configMapKeyRef: {name: uc2-llm, key: LLM_MODEL}}
+                - name: REFUND_LIMIT
+                  valueFrom: {configMapKeyRef: {name: uc2-llm, key: REFUND_LIMIT}}
+                - name: OPENAI_API_KEY
+                  valueFrom: {secretKeyRef: {name: "${LLM_API_KEY_SECRET}", key: "${LLM_API_KEY_SECRET_KEY}"}}
+                - {name: MLFLOW_TRACKING_URI, value: "${MLFLOW_TRACKING_URI}"}
+                - {name: MLFLOW_WORKSPACE, value: "${NAMESPACE}"}
+                - {name: MLFLOW_TRACKING_TOKEN_FILE, value: /var/run/secrets/kubernetes.io/serviceaccount/token}
+                - {name: MLFLOW_TRACKING_SERVER_CERT_PATH, value: /etc/uc2/trusted-ca/ca-bundle.crt}
+                - {name: EVAL_EXPERIMENT, value: "${EVAL_EXPERIMENT}"}
+                - {name: EVAL_DATASET, value: "${EVAL_DATASET}"}
+                - {name: MLFLOW_GENAI_EVAL_MAX_WORKERS, value: "${EVAL_WORKERS}"}
+                - {name: MLFLOW_DISABLE_AGENT_HINT, value: "1"}
+                # The in-cluster OpenShell gateway (its certificate names the Service `openshell`).
+                - {name: OPENSHELL_GATEWAY_ENDPOINT, value: "https://openshell:8080"}
+                - {name: OPENSHELL_CLIENT_TLS_DIR, value: /etc/openshell/client-tls}
+                - {name: HOME, value: /tmp}
+              volumeMounts:
+                - {name: trusted-ca, mountPath: /etc/uc2/trusted-ca, readOnly: true}
+                - {name: openshell-client-tls, mountPath: /etc/openshell/client-tls, readOnly: true}
+              resources:
+                requests: {cpu: 200m, memory: 512Mi}
+                limits: {memory: 1536Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                capabilities: {drop: [ALL]}
+                seccompProfile: {type: RuntimeDefault}
+          volumes:
+            - name: trusted-ca
+              configMap: {name: uc2-trusted-ca}
+            # The OpenShell chart's client certificate (mTLS is mandatory at the gateway).
+            - name: openshell-client-tls
+              secret: {secretName: openshell-client-tls, defaultMode: 0440}
