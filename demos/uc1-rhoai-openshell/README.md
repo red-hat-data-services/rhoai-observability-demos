@@ -103,6 +103,7 @@ instead: no LLM, no provider, and no egress at all.
 | `make policy-show` | The effective sandbox policy (base policy + the LLM provider's rule) |
 | `make status` | Sandboxes, forwards, and the pods in the namespace |
 | `make term` | OpenShell TUI, with live `action=deny` events |
+| `make keepalive` | Keep both chat UIs up during a demo or recording: repairs the gateway port-forward and the agent forwards when they drop (Ctrl-C to stop) |
 
 `make down` deletes the sandboxes, the collector and the build objects, and
 keeps the gateway, the provider and the experiments. `make clean` also deletes

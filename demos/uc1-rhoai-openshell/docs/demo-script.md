@@ -12,6 +12,7 @@ cd demos/uc1-rhoai-openshell
 make check                        # cluster, MLflow, Agent Sandbox, gateway, LLM Secret
 make up                           # or: make up-scripted (no LLM, fully deterministic)
 make demo                         # warms everything up; expect "18/18 checks passed"
+make keepalive                    # in its own terminal: repairs the chat UI tunnels if they drop
 ```
 
 Open five tabs or windows:

@@ -55,8 +55,11 @@ while :; do
       log "gateway unreachable: restarting the port-forward"
       if ! restart_gateway; then log "gateway still unreachable, retrying"; sleep "$INTERVAL"; continue; fi
     fi
-    for f in $down; do restart_forward "${f%%:*}" "${f#*:}" & done
-    wait
+    # Wait only for these restarts: a bare `wait` would also wait for the gateway port-forward
+    # started above, which never exits, and hang the loop.
+    pids=""
+    for f in $down; do restart_forward "${f%%:*}" "${f#*:}" & pids="$pids $!"; done
+    wait $pids
     ok=0
     for _ in $(seq 1 15); do
       ok=1; for f in $down; do healthy "${f%%:*}" || ok=0; done

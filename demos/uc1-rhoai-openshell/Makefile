@@ -122,7 +122,7 @@ endef
 
 .PHONY: help check agent-sandbox-install openshell-install openshell-uninstall gateway gateway-stop \
         bootstrap deploy build provider provider-reset sandboxes forward up up-scripted \
-        scenarios evidence verify demo probe deny-log policy-show logs collector-logs term status \
+        scenarios evidence verify demo probe deny-log policy-show logs collector-logs keepalive term status \
         down clean test lint
 
 help: ## Show targets
@@ -303,6 +303,9 @@ logs: gateway ## Show the redacted agent's sandbox logs (gateway + sandbox sourc
 
 collector-logs: ## Follow the trace collector (between the OpenShell relay and MLflow)
 	$(OC) logs -n $(NAMESPACE) deploy/uc1-otel-collector -f
+
+keepalive: ## Keep the chat UIs up during a demo or recording: repairs the gateway port-forward and the agent forwards (Ctrl-C to stop)
+	@scripts/keepalive.sh
 
 term: gateway ## OpenShell TUI: live sandbox activity, including action=deny events
 	$(OPENSHELL) term
